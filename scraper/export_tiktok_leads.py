@@ -1,10 +1,8 @@
 import csv
 import os
 from datetime import datetime
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+from app.database import read_session
 from app.models import TikTokInfluencer
-from app.config import settings
 from loguru import logger
 
 def export_tiktok_leads(min_score: int = 0):
@@ -14,33 +12,22 @@ def export_tiktok_leads(min_score: int = 0):
     Args:
         min_score: Minimum score to include in export (default: 0 = all)
     """
-    # 1. Setup DB Connection
-    try:
-        engine = create_engine(settings.DATABASE_URL)
-        Session = sessionmaker(bind=engine)
-        session = Session()
-    except Exception as e:
-        logger.error(f"Database connection failed: {e}")
-        return
-
-    # 2. Fetch Data (filtered by score if specified)
-    query = session.query(TikTokInfluencer)
-    if min_score > 0:
-        query = query.filter(TikTokInfluencer.score >= min_score)
-    
-    leads = query.order_by(TikTokInfluencer.score.desc()).all()
+    with read_session() as session:
+        query = session.query(TikTokInfluencer)
+        if min_score > 0:
+            query = query.filter(TikTokInfluencer.score >= min_score)
+        leads = query.order_by(TikTokInfluencer.score.desc()).all()
     
     if not leads:
         logger.warning("No TikTok leads found in database to export.")
         return
 
-    # 3. Setup CSV File
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     filename = f"tiktok_leads_export_{timestamp}.csv"
     
     # Define columns (TikTok-specific)
     fieldnames = [
-        "username", "nickname", "score",
+        "username", "nickname", "score", "email",
         "follower_count", "following_count", "heart_count", "video_count",
         "is_verified", "biography", "external_url", 
         "matched_signals", "discovered_at"
@@ -56,6 +43,7 @@ def export_tiktok_leads(min_score: int = 0):
                     "username": lead.username,
                     "nickname": lead.nickname,
                     "score": lead.score,
+                    "email": lead.email,
                     "follower_count": lead.follower_count,
                     "following_count": lead.following_count,
                     "heart_count": lead.heart_count,
@@ -70,10 +58,9 @@ def export_tiktok_leads(min_score: int = 0):
         logger.success(f"✅ Successfully exported {len(leads)} TikTok leads to: {filename}")
         print(f"\n[OUTPUT] File created: {os.path.abspath(filename)}")
         
-    except Exception as e:
-        logger.error(f"Failed to write CSV: {e}")
-    finally:
-        session.close()
+    except OSError:
+        logger.error("Failed to write CSV. Check the output directory.")
+        raise SystemExit(1)
 
 if __name__ == "__main__":
     import argparse
@@ -81,4 +68,8 @@ if __name__ == "__main__":
     parser.add_argument("--min-score", type=int, default=0, help="Minimum score filter (default: 0)")
     args = parser.parse_args()
     
-    export_tiktok_leads(min_score=args.min_score)
+    try:
+        export_tiktok_leads(min_score=args.min_score)
+    except Exception as error:
+        logger.error("Export failed ({}). Check DATABASE_URL and the database schema.", type(error).__name__)
+        raise SystemExit(1)

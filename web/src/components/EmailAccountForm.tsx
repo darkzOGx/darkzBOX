@@ -1,239 +1,330 @@
-'use client';
+"use client";
 
-import { useState, useEffect } from 'react';
-import { Plus, Server, CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
-import { addEmailAccount } from "@/actions";
-import { useRouter } from "next/navigation";
-
+import { useState, type FormEvent } from "react";
+import { AlertTriangle, Inbox, Mail, MailPlus, Plus, Send, Trash2 } from "lucide-react";
 import { signIn } from "next-auth/react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { addEmailAccount, disconnectEmailAccount } from "@/actions";
+import { useWorkspace } from "@/components/LayoutWrapper";
+import { Modal } from "@/components/Modal";
 
 const PROVIDERS = {
-    GMAIL: {
-        name: "Google Workspace / Gmail",
-        smtp: { host: "smtp.gmail.com", port: 587 },
-        imap: { host: "imap.gmail.com", port: 993 }
-    },
-    OUTLOOK: {
-        name: "Outlook / Office 365",
-        smtp: { host: "smtp.office365.com", port: 587 },
-        imap: { host: "outlook.office365.com", port: 993 }
-    },
-    YAHOO: {
-        name: "Yahoo Mail",
-        smtp: { host: "smtp.mail.yahoo.com", port: 587 },
-        imap: { host: "imap.mail.yahoo.com", port: 993 }
-    },
-    ZOHO: {
-        name: "Zoho Mail",
-        smtp: { host: "smtp.zoho.com", port: 587 },
-        imap: { host: "imap.zoho.com", port: 993 }
-    },
-    ICLOUD: {
-        name: "iCloud Mail",
-        smtp: { host: "smtp.mail.me.com", port: 587 },
-        imap: { host: "imap.mail.me.com", port: 993 }
-    }
+  GMAIL: {
+    name: "Gmail / Workspace",
+    smtp: "smtp.gmail.com",
+    imap: "imap.gmail.com",
+    domains: ["gmail.com", "googlemail.com"],
+  },
+  OUTLOOK: {
+    name: "Outlook / Office 365",
+    smtp: "smtp.office365.com",
+    imap: "outlook.office365.com",
+    domains: ["outlook.com", "hotmail.com", "live.com"],
+  },
+  YAHOO: {
+    name: "Yahoo Mail",
+    smtp: "smtp.mail.yahoo.com",
+    imap: "imap.mail.yahoo.com",
+    domains: ["yahoo.com"],
+  },
+  ZOHO: { name: "Zoho Mail", smtp: "smtp.zoho.com", imap: "imap.zoho.com", domains: ["zoho.com"] },
+  ICLOUD: {
+    name: "iCloud Mail",
+    smtp: "smtp.mail.me.com",
+    imap: "imap.mail.me.com",
+    domains: ["icloud.com", "me.com"],
+  },
 };
 
-export function EmailAccountForm() {
-    const router = useRouter();
-    const [isSubmitting, setIsSubmitting] = useState(false);
-    const [email, setEmail] = useState("");
-    const [providerKey, setProviderKey] = useState<string>("SMTP");
+type Account = { id: string; email: string; name: string | null; provider: string; dailyLimit: number };
 
-    // Derived state for provider settings, only if a preset is selected
-    const preset = PROVIDERS[providerKey as keyof typeof PROVIDERS];
+export function EmailAccountForm({
+  accounts,
+  googleEnabled,
+}: {
+  accounts: Account[];
+  googleEnabled: boolean;
+}) {
+  const { demo } = useWorkspace();
+  const router = useRouter();
+  const mailbox = useSearchParams().get("mailbox");
+  const [open, setOpen] = useState<"add" | Account | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
 
-    const detectProvider = (emailStr: string) => {
-        const lower = emailStr.toLowerCase();
-        if (lower.includes("@gmail.com") || lower.includes("@googlemail.com")) return "GMAIL";
-        if (lower.includes("@outlook.com") || lower.includes("@hotmail.com") || lower.includes("@live.com")) return "OUTLOOK";
-        if (lower.includes("@yahoo.com")) return "YAHOO";
-        if (lower.includes("@zoho.com")) return "ZOHO";
-        if (lower.includes("@icloud.com") || lower.includes("@me.com")) return "ICLOUD";
-        return "SMTP"; // Default to manual
-    };
+  function close() {
+    setOpen(null);
+    setError("");
+  }
 
-    const handleEmailChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const val = e.target.value;
-        setEmail(val);
-        const detected = detectProvider(val);
-        if (detected !== "SMTP" && providerKey === "SMTP") {
-            setProviderKey(detected);
-        }
-    };
+  async function remove(account: Account) {
+    if (demo || pending) return;
+    setPending(true);
+    setError("");
+    try {
+      await disconnectEmailAccount(account.id);
+      close();
+      router.refresh();
+    } catch {
+      setError("Couldn’t disconnect the mailbox. Try again.");
+    } finally {
+      setPending(false);
+    }
+  }
 
-    const handleGoogleLogin = async () => {
-        // We trigger the Google Sign-In flow
-        // In a real app with keys, this redirects to Google
-        // For this demo without keys, it will likely fail or show an error from NextAuth
-        await signIn("google", { callbackUrl: "/settings" });
-    };
-
-    const handleSubmit = async (formData: FormData) => {
-        setIsSubmitting(true);
-        try {
-            await addEmailAccount(formData);
-            router.refresh();
-            // Reset form (rough way, better to controle inputs fully but fine for MVP)
-            const form = document.getElementById("add-account-form") as HTMLFormElement;
-            form.reset();
-            setEmail("");
-            setProviderKey("SMTP");
-            alert("Account connected successfully!");
-        } catch (error) {
-            alert("Failed to connect account. Please checks details.");
-        } finally {
-            setIsSubmitting(false);
-        }
-    };
-
-    return (
-        <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm mt-8">
-            <h3 className="font-semibold text-slate-900 mb-6 flex items-center gap-2">
-                <Plus className="w-4 h-4" />
-                Connect New Account
-            </h3>
-
-            {/* Google Login Helper */}
-            <div className="mb-8 p-4 bg-blue-50 border border-blue-100 rounded-lg flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-                <div>
-                    <h4 className="font-semibold text-blue-900 text-sm">One-Click Connect</h4>
-                    <p className="text-blue-700 text-xs mt-1">
-                        Connect your Google Workspace account securely via OAuth.
-                    </p>
-                </div>
-                <button
-                    type="button"
-                    onClick={handleGoogleLogin}
-                    className="bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 shadow-sm transition-colors cursor-pointer"
-                >
-                    <img src="https://www.svgrepo.com/show/475656/google-color.svg" className="w-4 h-4" alt="Google" />
-                    Sign in with Google
-                </button>
-            </div>
-
-
-            <form id="add-account-form" action={handleSubmit} className="grid grid-cols-2 gap-6">
-                <div className="col-span-2 md:col-span-1">
-                    <label className="block text-sm font-medium text-slate-700 mb-1.5">Display Name</label>
-                    <input name="name" placeholder="e.g. John Doe" className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500" required />
-                </div>
-                <div className="col-span-2 md:col-span-1">
-                    <label className="block text-sm font-medium text-slate-700 mb-1.5">Email Address</label>
-                    <input
-                        name="email"
-                        type="email"
-                        placeholder="john@company.com"
-                        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                        onChange={handleEmailChange}
-                        required
-                    />
-                </div>
-
-                <div className="col-span-2 md:col-span-1">
-                    <label className="block text-sm font-medium text-slate-700 mb-1.5">Provider</label>
-                    <select
-                        name="provider"
-                        value={providerKey}
-                        onChange={(e) => setProviderKey(e.target.value)}
-                        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                    >
-                        <option value="SMTP">Manual Configuration (SMTP/IMAP)</option>
-                        {Object.entries(PROVIDERS).map(([key, p]) => (
-                            <option key={key} value={key}>{p.name}</option>
-                        ))}
-                    </select>
-                </div>
-
-                {/* SMTP Fields */}
-                <div className="col-span-2 grid grid-cols-2 gap-6 border-t border-slate-100 pt-6">
-                    <h4 className="col-span-2 text-sm font-semibold text-slate-900 flex items-center gap-2">
-                        <Server className="w-4 h-4 text-slate-400" />
-                        SMTP Configuration (Sending)
-                    </h4>
-                    <div>
-                        <label className="block text-sm font-medium text-slate-700 mb-1.5">SMTP Host</label>
-                        <input
-                            name="smtpHost"
-                            placeholder="smtp.example.com"
-                            defaultValue={preset?.smtp.host}
-                            key={`smtp-host-${providerKey}`} // Force re-render on change
-                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 bg-slate-50"
-                            required
-                        />
-                    </div>
-                    <div>
-                        <label className="block text-sm font-medium text-slate-700 mb-1.5">SMTP Port</label>
-                        <input
-                            name="smtpPort"
-                            placeholder="587"
-                            defaultValue={preset?.smtp.port}
-                            key={`smtp-port-${providerKey}`}
-                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 bg-slate-50"
-                            required
-                        />
-                    </div>
-                    <div>
-                        <label className="block text-sm font-medium text-slate-700 mb-1.5">SMTP User</label>
-                        <input name="smtpUser" placeholder="user@example.com" defaultValue={email} key={`smtp-user-${email}`} className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500" required />
-                    </div>
-                    <div>
-                        <label className="block text-sm font-medium text-slate-700 mb-1.5">SMTP Password (App Password)</label>
-                        <input name="smtpPass" type="password" placeholder="•••••••" className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500" required />
-                    </div>
-                </div>
-
-                {/* IMAP Fields */}
-                <div className="col-span-2 grid grid-cols-2 gap-6 border-t border-slate-100 pt-6">
-                    <h4 className="col-span-2 text-sm font-semibold text-slate-900 flex items-center gap-2">
-                        <Server className="w-4 h-4 text-slate-400" />
-                        IMAP Configuration (Receiving)
-                    </h4>
-                    <div>
-                        <label className="block text-sm font-medium text-slate-700 mb-1.5">IMAP Host</label>
-                        <input
-                            name="imapHost"
-                            placeholder="imap.example.com"
-                            defaultValue={preset?.imap.host}
-                            key={`imap-host-${providerKey}`}
-                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 bg-slate-50"
-                            required
-                        />
-                    </div>
-                    <div>
-                        <label className="block text-sm font-medium text-slate-700 mb-1.5">IMAP Port</label>
-                        <input
-                            name="imapPort"
-                            placeholder="993"
-                            defaultValue={preset?.imap.port}
-                            key={`imap-port-${providerKey}`}
-                            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 bg-slate-50"
-                            required
-                        />
-                    </div>
-                    <div>
-                        <label className="block text-sm font-medium text-slate-700 mb-1.5">IMAP User</label>
-                        <input name="imapUser" placeholder="user@example.com" defaultValue={email} key={`imap-user-${email}`} className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500" required />
-                    </div>
-                    <div>
-                        <label className="block text-sm font-medium text-slate-700 mb-1.5">IMAP Password (App Password)</label>
-                        <input name="imapPass" type="password" placeholder="•••••••" className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500" required />
-                        <p className="text-xs text-slate-500 mt-1">Usually the same as SMTP Password</p>
-                    </div>
-                </div>
-
-                <div className="col-span-2 pt-4 flex justify-end">
-                    <button
-                        type="submit"
-                        disabled={isSubmitting}
-                        className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg font-medium shadow-sm transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
-                    >
-                        {isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                        Connect Account
-                    </button>
-                </div>
-            </form>
+  return (
+    <section className="panel divide-y divide-white/10">
+      <header className="flex flex-wrap items-center justify-between gap-3 p-5">
+        <div>
+          <h2 className="font-semibold">
+            Campaign mailboxes <span className="muted ml-1 text-sm font-normal">{accounts.length}</span>
+          </h2>
+          <p className="muted mt-1 text-[13px]">
+            {demo
+              ? "Mailbox changes are disabled in the demo."
+              : "Send sequences and receive replies in Unibox."}
+          </p>
         </div>
-    );
+        <button className="btn primary" disabled={demo} onClick={() => setOpen("add")}>
+          <Plus size={16} /> Add mailbox
+        </button>
+      </header>
+      {!demo && googleEnabled && mailbox === "connected" && (
+        <p role="status" className="px-5 py-3 text-sm text-emerald-300">
+          Google mailbox connected.
+        </p>
+      )}
+      {!demo && googleEnabled && (mailbox === "failed" || mailbox === "consent") && (
+        <p role="alert" className="px-5 py-3 text-sm text-rose-300">
+          {mailbox === "consent"
+            ? "Choose a verified Google account and grant mail access to connect it."
+            : "Couldn’t connect Google. Check that SMTP and IMAP are enabled and try again."}
+        </p>
+      )}
+      {accounts.length === 0 && (
+        <div className="muted flex flex-col items-center gap-3 p-8 text-center text-sm">
+          <MailPlus size={24} /> Add your first mailbox to send campaigns.
+        </div>
+      )}
+      {accounts.map((account) => (
+        <div className="flex items-center gap-3 px-5 py-4 text-sm" key={account.id}>
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-violet-400/10 text-violet-300">
+            <Mail size={18} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h3 className="truncate font-medium">{account.name || account.email}</h3>
+            {account.name && (
+              <p className="muted mt-0.5 truncate text-[13px]" title={account.email}>
+                {account.email}
+              </p>
+            )}
+            <p className="muted mt-1 text-xs md:hidden">
+              {account.provider} · {account.dailyLimit} per day
+            </p>
+          </div>
+          <span className="muted hidden min-w-32 text-[13px] md:block">{account.provider}</span>
+          <span className="muted hidden min-w-32 text-[13px] md:block">{account.dailyLimit} per day</span>
+          <button
+            className="btn icon"
+            title="Disconnect mailbox"
+            aria-label={"Disconnect " + account.email}
+            disabled={demo}
+            onClick={() => setOpen(account)}
+          >
+            <Trash2 size={15} />
+          </button>
+        </div>
+      ))}
+      {open === "add" && <AddMailbox googleEnabled={googleEnabled} close={close} />}
+      {open && open !== "add" && (
+        <Modal title="Disconnect mailbox?" onClose={() => !pending && close()}>
+          <p className="text-sm leading-relaxed text-zinc-300 [overflow-wrap:anywhere]">
+            Disconnecting <strong>{open.email}</strong> clears its credentials and keeps your email history.
+            Assigned follow-ups will wait until you reconnect. Mail already in progress may still go out.
+          </p>
+          {error && (
+            <p role="alert" className="mt-3 text-sm text-rose-300">
+              {error}
+            </p>
+          )}
+          <div className="mt-6 flex flex-wrap justify-end gap-2">
+            <button className="btn" disabled={pending} onClick={close}>
+              Cancel
+            </button>
+            <button className="btn danger" disabled={pending} onClick={() => remove(open)}>
+              Disconnect mailbox
+            </button>
+          </div>
+        </Modal>
+      )}
+    </section>
+  );
+}
+
+function AddMailbox({ googleEnabled, close }: { googleEnabled: boolean; close: () => void }) {
+  const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [manualProvider, setManualProvider] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const domain = email.trim().toLowerCase().split("@")[1];
+  const provider =
+    manualProvider || Object.entries(PROVIDERS).find(([, p]) => p.domains.includes(domain))?.[0] || "SMTP";
+  const preset = PROVIDERS[provider as keyof typeof PROVIDERS];
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const form = new FormData(event.currentTarget);
+    setBusy(true);
+    setError("");
+    try {
+      const result = await addEmailAccount(form);
+      if ("error" in result && typeof result.error === "string") {
+        setError(result.error);
+        return;
+      }
+      close();
+      router.refresh();
+    } catch {
+      setError("Couldn’t save this mailbox. Check your account details and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal title="Add mailbox" onClose={() => !busy && close()} className="!max-w-2xl">
+      <form onSubmit={submit} className="space-y-5 text-[13px] [&_.field]:mt-1.5 [&_.field]:w-full">
+        {googleEnabled && (
+          <button
+            type="button"
+            disabled={busy}
+            className="btn w-full"
+            onClick={async () => {
+              setError("");
+              setBusy(true);
+              try {
+                await signIn("google", { callbackUrl: "/settings" });
+              } catch {
+                setError("Couldn’t open Google sign-in. Try again.");
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            <Mail size={16} /> Connect or reconnect with Google
+          </button>
+        )}
+        <p className="muted">We’ll check SMTP and IMAP without sending mail or marking messages as read.</p>
+        <fieldset disabled={busy} className="grid min-w-0 gap-4 sm:grid-cols-2">
+          <label>
+            Display name
+            <input name="name" placeholder="Alex Morgan" className="field" required />
+          </label>
+          <label>
+            Email address
+            <input
+              name="email"
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="alex@example.com"
+              className="field"
+              required
+            />
+          </label>
+          <label className="sm:col-span-2">
+            Provider
+            <select
+              className="field"
+              name="provider"
+              value={provider}
+              onChange={(event) => setManualProvider(event.target.value)}
+            >
+              <option value="SMTP">Custom SMTP and IMAP</option>
+              {Object.entries(PROVIDERS).map(([key, p]) => (
+                <option key={key} value={key}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {(["smtp", "imap"] as const).map((protocol) => (
+            <div key={protocol} className="space-y-3 border-t border-white/10 pt-4">
+              <h3 className="flex items-center gap-2 font-semibold">
+                {protocol === "smtp" ? (
+                  <>
+                    <Send size={15} /> Outgoing · SMTP
+                  </>
+                ) : (
+                  <>
+                    <Inbox size={15} /> Incoming · IMAP
+                  </>
+                )}
+              </h3>
+              <div className="grid grid-cols-[minmax(0,1fr)_76px] gap-2" key={provider}>
+                <label>
+                  Host
+                  <input
+                    className="field"
+                    required
+                    name={protocol + "Host"}
+                    defaultValue={preset?.[protocol]}
+                    placeholder={protocol + ".example.com"}
+                  />
+                </label>
+                <label>
+                  Port
+                  <input
+                    className="field"
+                    required
+                    name={protocol + "Port"}
+                    type="number"
+                    min={1}
+                    max={65535}
+                    defaultValue={protocol === "smtp" ? 587 : 993}
+                  />
+                </label>
+              </div>
+              <label className="block">
+                Username
+                <input
+                  className="field"
+                  required
+                  name={protocol + "User"}
+                  defaultValue={email}
+                  placeholder="alex@example.com"
+                  key={email}
+                />
+              </label>
+              <label className="block">
+                App password
+                <input
+                  className="field"
+                  required
+                  type="password"
+                  name={protocol + "Pass"}
+                  autoComplete="new-password"
+                />
+              </label>
+            </div>
+          ))}
+        </fieldset>
+        {error && (
+          <p role="alert" className="flex gap-2 text-rose-300">
+            <AlertTriangle size={16} /> {error}
+          </p>
+        )}
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className="btn" disabled={busy} onClick={close}>
+            Cancel
+          </button>
+          <button type="submit" className="btn primary" disabled={busy}>
+            {busy ? "Connecting…" : "Save mailbox"}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
 }

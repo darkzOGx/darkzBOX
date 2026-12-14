@@ -1,161 +1,237 @@
-'use client';
+"use client";
 
-import { useState } from 'react';
-import { Search, Filter, MoreHorizontal, Mail, Trash2 } from 'lucide-react';
-import { cn } from '@/lib/utils';
-import Link from 'next/link';
-import { deleteLead } from '@/actions';
-import { useRouter } from 'next/navigation';
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { Inbox, ShieldBan, ShieldCheck, Trash2, Users } from "lucide-react";
+import { deleteLead } from "@/actions";
+import { getBlockedEmails, removeFromBlocklist } from "@/actions/blocklist";
+import type { getUnassignedLeads } from "@/actions/leads";
+import { LeadAvatar } from "@/components/LeadAvatar";
+import { Modal } from "@/components/Modal";
 
-interface Lead {
-    id: string;
-    email: string;
-    firstName: string | null;
-    lastName: string | null;
-    companyName: string | null;
-    status: string;
-    campaign?: {
-        id: string;
-        name: string;
-    } | null;
+export type Results =
+  | Awaited<ReturnType<typeof getUnassignedLeads>>
+  | Awaited<ReturnType<typeof getBlockedEmails>>;
+const colors: Record<string, string> = {
+  REPLIED: "text-emerald-300 bg-emerald-400/10",
+  CONTACTED: "text-violet-300 bg-violet-400/10",
+  BOUNCED: "text-rose-300 bg-rose-400/10",
+  UNSUBSCRIBED: "text-orange-300 bg-orange-400/10",
+  COMPLETED: "text-sky-300 bg-sky-400/10",
+};
+
+export function statusName(value: string) {
+  return value.slice(0, 1).toUpperCase() + value.slice(1).toLowerCase();
 }
 
-export function LeadsTable({ initialLeads }: { initialLeads: Lead[] }) {
-    const [searchTerm, setSearchTerm] = useState('');
-    const router = useRouter();
+function address(email: string) {
+  const split = email.indexOf("@") + 1;
+  return (
+    <>
+      {email.slice(0, split)}
+      <wbr />
+      {email.slice(split)}
+    </>
+  );
+}
 
-    const filteredLeads = initialLeads.filter(lead =>
-        lead.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        lead.firstName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        lead.lastName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        lead.companyName?.toLowerCase().includes(searchTerm.toLowerCase())
-    );
+export function LeadsTable({
+  results,
+  filtered,
+  onUpdated,
+}: {
+  results: Results;
+  filtered: boolean;
+  onUpdated: (message: string) => void;
+}) {
+  const [target, setTarget] = useState<{ id: string; email: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(false);
+  const [timeZone, setTimeZone] = useState("UTC");
+  useEffect(() => setTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone), []);
+  const blocked = "blockedEmails" in results;
+  const rows = blocked ? results.blockedEmails : results.leads;
+  const EmptyIcon = blocked ? ShieldBan : Users;
 
-    const handleDelete = async (id: string, e: React.MouseEvent) => {
-        e.stopPropagation();
-        if (confirm('Are you sure you want to delete this lead?')) {
-            try {
-                await deleteLead(id);
-                window.location.reload(); // Simple refresh for now
-            } catch (error) {
-                alert('Failed to delete lead');
-            }
-        }
-    };
+  async function remove() {
+    if (!target) return;
+    setSaving(true);
+    setError(false);
+    try {
+      if (blocked) await removeFromBlocklist(target.id);
+      else await deleteLead(target.id);
+      if (!blocked) window.dispatchEvent(new Event("darkzbox:inbox"));
+      setTarget(null);
+      onUpdated((blocked ? "Unblocked " : "Deleted lead ") + target.email + ".");
+    } catch {
+      setError(true);
+    } finally {
+      setSaving(false);
+    }
+  }
 
-    const handleSendEmail = (leadId: string, e: React.MouseEvent) => {
-        e.stopPropagation();
-        // Redirect to unibox with specific lead/thread context
-        router.push(`/unibox?leadId=${leadId}`);
-    };
-
-    const handleRowClick = (leadId: string) => {
-        // Navigate to lead details page
-        // Since we don't have a lead detail page yet, let's go to unibox filtered by this lead if possible,
-        // or just stay here. 
-        // Based on user intent "none of these work", let's fix the action buttons first.
-        // The row click itself might be intended to open a detail modal or page.
-        // For now, let's keep row click effectively no-op or maybe just select?
-        // Let's implement a lead detail drawer/modal in the future.
-        // For now, let's prioritize making the action buttons work.
-        console.log("Row clicked", leadId);
-    };
-
+  if (!rows.length)
     return (
-        <div className="space-y-4">
-            {/* Filters */}
-            <div className="flex gap-4">
-                <div className="relative flex-1 max-w-md">
-                    <Search className="absolute left-3 top-2.5 h-4 w-4 text-white/40" />
-                    <input
-                        type="text"
-                        placeholder="Search leads by name, email, or company..."
-                        value={searchTerm}
-                        onChange={(e) => setSearchTerm(e.target.value)}
-                        className="w-full pl-9 pr-4 py-2 text-sm bg-black/40 border border-white/10 rounded-lg text-white placeholder-white/20 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500/50 outline-none transition-all shadow-sm"
-                    />
-                </div>
-                <button className="px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white text-sm font-medium hover:bg-white/10 flex items-center gap-2 shadow-sm transition-colors">
-                    <Filter className="w-4 h-4" />
-                    Filter
-                </button>
-            </div>
-
-            <div className="bg-white/5 border border-white/10 rounded-xl overflow-hidden shadow-sm backdrop-blur-sm">
-                <table className="w-full text-sm text-left">
-                    <thead className="bg-white/5 text-white/50 font-medium border-b border-white/10">
-                        <tr>
-                            <th className="px-6 py-4">Name</th>
-                            <th className="px-6 py-4">Email</th>
-                            <th className="px-6 py-4">Company</th>
-                            <th className="px-6 py-4">Campaign</th>
-                            <th className="px-6 py-4">Status</th>
-                            <th className="px-6 py-4 text-right">Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody className="divide-y divide-white/5">
-                        {filteredLeads.length === 0 ? (
-                            <tr><td colSpan={6} className="text-center py-8 text-white/50">No leads found.</td></tr>
-                        ) : filteredLeads.map((lead) => (
-                            <tr
-                                key={lead.id}
-                                className="hover:bg-white/5 transition-colors group cursor-default"
-                                onClick={() => handleRowClick(lead.id)}
-                            >
-                                <td className="px-6 py-4 font-medium text-white">
-                                    {(lead.firstName || lead.lastName) ? `${lead.firstName || ''} ${lead.lastName || ''}`.trim() : '-'}
-                                </td>
-                                <td className="px-6 py-4 text-white/60">{lead.email}</td>
-                                <td className="px-6 py-4 text-white/60">{lead.companyName || '-'}</td>
-                                <td className="px-6 py-4">
-                                    {lead.campaign ? (
-                                        <Link
-                                            href={`/campaigns/${lead.campaign.id}`}
-                                            className="text-blue-400 hover:text-blue-300 hover:underline"
-                                            onClick={(e) => e.stopPropagation()}
-                                        >
-                                            {lead.campaign.name}
-                                        </Link>
-                                    ) : (
-                                        <span className="text-white/40 italic">Unassigned</span>
-                                    )}
-                                </td>
-                                <td className="px-6 py-4">
-                                    <span className={cn("px-2.5 py-1 rounded-full text-xs font-medium border uppercase tracking-wider",
-                                        lead.status === 'REPLIED' ? 'bg-green-500/10 text-green-400 border-green-500/20' :
-                                            lead.status === 'CONTACTED' ? 'bg-blue-500/10 text-blue-400 border-blue-500/20' :
-                                                lead.status === 'BOUNCED' ? 'bg-red-500/10 text-red-400 border-red-500/20' :
-                                                    'bg-white/5 text-white/50 border-white/10'
-                                    )}>
-                                        {lead.status}
-                                    </span>
-                                </td>
-                                <td className="px-6 py-4 text-right">
-                                    <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                                        <button
-                                            onClick={(e) => handleSendEmail(lead.id, e)}
-                                            className="p-2 text-white/40 hover:text-blue-400 hover:bg-blue-500/10 rounded-lg transition-colors"
-                                            title="Send Email"
-                                        >
-                                            <Mail className="w-4 h-4" />
-                                        </button>
-                                        <button
-                                            onClick={(e) => handleDelete(lead.id, e)}
-                                            className="p-2 text-white/40 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors"
-                                            title="Delete"
-                                        >
-                                            <Trash2 className="w-4 h-4" />
-                                        </button>
-                                    </div>
-                                </td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            </div>
-            <div className="text-xs text-white/40 text-center">
-                Showing {filteredLeads.length} of {initialLeads.length} leads
-            </div>
-        </div>
+      <div className="flex flex-col items-center gap-2 border-t border-white/[.07] px-6 py-16 text-center text-sm">
+        <EmptyIcon size={27} className="muted mb-2" />
+        <h2 className="font-semibold">
+          {filtered ? "No matches" : blocked ? "No addresses blocked" : "No leads yet"}
+        </h2>
+        <p className="muted">
+          {filtered
+            ? "Try a different search or clear the filters."
+            : blocked
+              ? "Block a single address or import a CSV."
+              : "Import a CSV or add your first contact to a draft."}
+        </p>
+      </div>
     );
+
+  return (
+    <>
+      <table className="w-full table-fixed text-left text-[13px]">
+        <thead className="border-y border-white/[.07] bg-white/[.025] text-xs text-[#a7a7b4] [&_th]:py-3 [&_th]:font-medium">
+          <tr>
+            <th className="pl-4 sm:pl-5 md:w-[33%]">{blocked ? "Blocked address" : "Contact"}</th>
+            <th className="hidden sm:table-cell">{blocked ? "Reason" : "Company"}</th>
+            <th className="hidden md:table-cell">{blocked ? "Added" : "Campaign"}</th>
+            {!blocked && <th className="hidden w-[135px] lg:table-cell">Status</th>}
+            <th className="w-[4.6rem] pr-3 text-right sm:w-24 sm:pr-5">Actions</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-white/[.055]">
+          {rows.map((row) => {
+            const name = [row.firstName, row.lastName].filter(Boolean).join(" ");
+            const badge = "status" in row && (
+              <span
+                className={`inline-flex w-fit items-center gap-1.5 rounded-full px-2 py-1 text-[11px] font-medium leading-none ${colors[row.status] || "bg-white/[.065] text-zinc-300"}`}
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                {statusName(row.status)}
+              </span>
+            );
+            const campaignOrDate =
+              "campaign" in row ? (
+                <Link
+                  href={"/campaigns/" + row.campaign.id}
+                  className="block truncate text-violet-300 hover:underline"
+                  title={row.campaign.name}
+                >
+                  {row.campaign.name}
+                </Link>
+              ) : (
+                new Date(row.createdAt).toLocaleDateString("en-US", {
+                  month: "short",
+                  day: "numeric",
+                  year: "numeric",
+                  timeZone,
+                })
+              );
+            const detail = "reason" in row ? row.reason : row.companyName;
+            const contact = (
+              <span className="block min-w-0" title={row.email}>
+                <span className="block truncate font-medium text-zinc-100 max-sm:whitespace-normal max-sm:break-words">
+                  {name || address(row.email)}
+                </span>
+                {name && (
+                  <span className="muted mt-0.5 block truncate text-xs max-sm:whitespace-normal max-sm:break-words">
+                    {address(row.email)}
+                  </span>
+                )}
+              </span>
+            );
+            const reply =
+              "_count" in row && row._count.logs > 0 ? "/unibox?lead=" + encodeURIComponent(row.id) : "";
+            return (
+              <tr key={row.id} className="transition-colors hover:bg-white/[.025]">
+                <td className="py-3.5 pl-4 pr-1 sm:pl-5 sm:pr-5">
+                  <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+                    <LeadAvatar name={name} email={row.email} />
+                    {reply ? (
+                      <Link href={reply} className="min-w-0 hover:underline">
+                        {contact}
+                      </Link>
+                    ) : (
+                      contact
+                    )}
+                  </div>
+                  <div className="ml-11 mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:ml-12 lg:hidden">
+                    {detail && <span className="muted truncate sm:hidden">{detail}</span>}
+                    <span className="muted max-w-full truncate md:hidden">{campaignOrDate}</span>
+                    {badge}
+                  </div>
+                </td>
+                <td className="hidden pr-5 text-zinc-300 sm:table-cell">
+                  <div className="truncate" title={detail || undefined}>
+                    {detail || "—"}
+                  </div>
+                </td>
+                <td className="muted hidden pr-5 md:table-cell">{campaignOrDate}</td>
+                {"status" in row && <td className="hidden lg:table-cell">{badge}</td>}
+                <td className="pr-2 sm:pr-4">
+                  <div className="flex items-center justify-end">
+                    {reply && (
+                      <Link
+                        href={reply}
+                        aria-label={"Open thread with " + row.email}
+                        title="Open thread"
+                        className="muted rounded-lg p-2 hover:bg-violet-400/10 hover:!text-violet-300"
+                      >
+                        <Inbox size={16} />
+                      </Link>
+                    )}
+                    <button
+                      title={blocked ? "Unblock address" : "Delete lead"}
+                      aria-label={(blocked ? "Unblock " : "Delete ") + row.email}
+                      className="muted rounded-lg p-2 hover:bg-white/5 hover:!text-white"
+                      onClick={() => {
+                        setError(false);
+                        setTarget(row);
+                      }}
+                    >
+                      {blocked ? <ShieldCheck size={16} /> : <Trash2 size={16} />}
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {target && (
+        <Modal
+          title={blocked ? "Unblock address?" : "Delete lead?"}
+          onClose={() => {
+            if (!saving) setTarget(null);
+          }}
+        >
+          <p className="muted break-words text-sm leading-6">
+            {blocked ? (
+              <>
+                Campaigns can contact <strong className="text-white">{target.email}</strong> again if eligible.
+              </>
+            ) : (
+              <>
+                Remove <strong className="text-white">{target.email}</strong> and its inbox conversation from this
+                workspace? Email logs are retained.
+              </>
+            )}
+          </p>
+          {error && (
+            <p role="alert" className="mt-3 text-sm text-rose-300">
+              Could not update this address. Please try again.
+            </p>
+          )}
+          <div className="mt-5 flex justify-end gap-2">
+            <button className="btn" disabled={saving} onClick={() => setTarget(null)}>
+              Cancel
+            </button>
+            <button className={blocked ? "btn primary" : "btn danger"} disabled={saving} onClick={remove}>
+              {blocked ? "Unblock" : "Delete lead"}
+            </button>
+          </div>
+        </Modal>
+      )}
+    </>
+  );
 }

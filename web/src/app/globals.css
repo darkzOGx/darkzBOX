@@ -3,19 +3,217 @@
 @tailwind utilities;
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: dark;
+  --background: #0c0c10;
+  --foreground: #f5f5fa;
+  --muted: #a0a0af;
+  --surface: #15151b;
+  --line: #292930;
+  --violet: #ac96ff;
+  --primary: #7957eb;
+  --bar: 66px;
+}
+html {
+  background: var(--background);
+  scrollbar-color: #41414c transparent;
+}
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: "Inter Variable", Arial, sans-serif;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+button,
+a,
+input,
+textarea,
+select {
+  -webkit-tap-highlight-color: transparent;
+}
+button,
+a {
+  touch-action: manipulation;
+}
+:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 3px;
+}
+:disabled {
+  cursor: not-allowed;
+}
+input,
+select,
+textarea {
+  accent-color: var(--primary);
+}
+::selection {
+  background: #6d48c2;
+  color: white;
+}
+dialog {
+  color: var(--foreground);
+}
+dialog::backdrop,
+.nav-shade {
+  background: #050509ac;
+  backdrop-filter: blur(4px);
+}
+body:has(dialog[open]) {
+  overflow: hidden;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer components {
+  .page {
+    max-width: 1500px;
+    margin-inline: auto;
+    padding: 30px 32px 44px;
+    min-width: 0;
+  }
+  .page-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .page-head h1 {
+    font-size: 28px;
+    font-weight: 650;
+    line-height: 1.25;
+    letter-spacing: -0.04em;
+    overflow-wrap: anywhere;
+  }
+  .page-head p {
+    font-size: 14px;
+    color: var(--muted);
+    margin-top: 5px;
+  }
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    min-width: 0;
+  }
+  .muted {
+    color: var(--muted);
+  }
+  .btn,
+  .field {
+    border: 1px solid #35353e;
+    color: #ececf4;
+    border-radius: 9px;
+    background: #1d1d25;
+    font-size: 13px;
+    line-height: 1.45;
+    padding: 9px 14px;
+    min-height: 38px;
+    transition:
+      background-color 0.15s,
+      border-color 0.15s,
+      box-shadow 0.15s;
+  }
+  .btn {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: 8px;
+    font-weight: 550;
+    flex-shrink: 0;
+    box-shadow:
+      0 1px 2px #0002,
+      inset 0 1px #ffffff06;
+    white-space: nowrap;
+  }
+  .btn svg {
+    flex-shrink: 0;
+  }
+  .btn:hover:not(:disabled) {
+    background-color: #282832;
+    border-color: #494955;
+  }
+  .btn.primary {
+    color: #fff;
+    background-color: var(--primary);
+    border-color: #967cff77;
+    box-shadow:
+      inset 0 1px #ffffff24,
+      0 2px 5px #05011733;
+  }
+  .btn.primary:hover:not(:disabled) {
+    background-color: #8767f7;
+    border-color: #b6a2ff99;
+  }
+  .btn.danger {
+    color: #ff9baa;
+    border-color: #f35d7d44;
+    background-color: #f35d7d10;
+  }
+  .btn.danger:hover:not(:disabled) {
+    background-color: #f35d7d22;
+    border-color: #fe829a70;
+  }
+  .btn:disabled,
+  .field:disabled {
+    opacity: 0.5;
+  }
+  .btn.icon {
+    width: 34px;
+    height: 34px;
+    min-height: 0;
+    padding: 0;
+    color: #b3b3c1;
+  }
+  .field {
+    min-width: 0;
+    padding-inline: 12px;
+    background: #101015;
+  }
+  .field:hover:not(:disabled) {
+    border-color: #484852;
+  }
+  .field:focus {
+    outline: 0;
+    border-color: #967aff;
+    box-shadow: 0 0 0 3px #8b73ff20;
+  }
+  .field::placeholder {
+    color: #838392;
+  }
+  .field:is(select) {
+    cursor: pointer;
+  }
+  .field:is(textarea) {
+    resize: vertical;
+  }
+  @media (max-width: 1100px) {
+    .page {
+      padding: 24px;
+    }
+  }
+  @media (max-width: 640px) {
+    .page {
+      padding: 20px 16px 36px;
+    }
+    .page-head h1 {
+      font-size: 25px;
+    }
+    .page-head p {
+      font-size: 13px;
+    }
+    .field {
+      font-size: 16px;
+    }
+    .btn {
+      padding-inline: 12px;
+    }
   }
 }
-
-body {
-  color: var(--foreground);
-  background: var(--background);
-  font-family: Arial, Helvetica, sans-serif;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

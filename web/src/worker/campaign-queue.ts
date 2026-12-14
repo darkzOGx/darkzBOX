@@ -1,227 +1,211 @@
-import { Worker, Job } from 'bullmq';
-import { prisma } from '../lib/prisma';
-import { replaceSpintax, replaceVariables } from '../lib/spintax';
-import { isInSendingWindow } from '../lib/sending-window';
-import { sendEmailViaAccount } from '../lib/email-engine'; // Stub to be created
-import { emailQueue } from '../lib/queues';
+import { DateTime } from "luxon";
+import { Queue, Worker } from "bullmq";
+import { prisma } from "../lib/prisma";
+import { replaceSpintax, replaceVariables } from "../lib/spintax";
+import { isInSendingWindow, eligibleForStep } from "../lib/sending-window";
+import { suppressionReason } from "../lib/suppression";
+import { sendEmailViaAccount } from "../lib/email-engine";
+import { escapeHtml, outgoingId, reserveMailbox, invalidMailbox, markBounce } from "../lib/delivery";
+import { CAMPAIGN_QUEUE_NAME, redisConnection } from "../lib/queues";
+import { injectTracking } from "../lib/tracking";
+import { sequenceError, messageText } from "../app/campaigns/model";
 
-// removed direct new PrismaClient()
+type Task = { leadId: string; campaignId: string; stepOrder: number };
 
-const QUEUE_NAME = 'campaign-email-queue';
+async function reserve({ leadId, campaignId, stepOrder }: Task, now: Date) {
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Lead" WHERE id = ${leadId} FOR UPDATE`;
+    const lead = await tx.lead.findUnique({ where: { id: leadId }, include: { campaign: true } });
+    if (
+      !lead ||
+      !eligibleForStep(lead, campaignId, stepOrder) ||
+      !lead.nextScheduledAt ||
+      lead.nextScheduledAt > now
+    )
+      return;
 
-export const campaignWorker = new Worker(QUEUE_NAME, async (job: Job) => {
-    const { leadId, campaignId, stepOrder } = job.data;
-
-    console.log(`Processing job for Lead: ${leadId}, Campaign: ${campaignId}, Step: ${stepOrder}`);
-
-    // 1. Fetch Lead, Campaign, Workspace
-    const lead = await prisma.lead.findUnique({
+    const { campaign } = lead;
+    const defer = async (delay: number | null) => {
+      await tx.lead.update({
         where: { id: leadId },
-        include: { campaign: { include: { workspace: { include: { emailAccounts: true } } } } }
-    });
-
-    if (!lead || !lead.campaign) {
-        throw new Error('Lead or Campaign not found');
-    }
-
-    const campaign = lead.campaign;
-    // Parse schedule if it exists
-    const schedule = campaign.schedule ? JSON.parse(JSON.stringify(campaign.schedule)) : null;
-
-    // 2. Check Sending Window
-    if (schedule && !isInSendingWindow(schedule)) {
-        // Re-schedule for later (simple delay for MVP)
-        console.log('Outside sending window, snoozing job...');
-        await job.moveToDelayed(Date.now() + 60 * 60 * 1000, job.token); // Try in 1 hour
-        return;
-    }
-
-    // 3. Fetch the Step Content with variants
-    const step = await prisma.campaignStep.findFirst({
-        where: { campaignId: campaign.id, order: stepOrder },
-        include: {
-            variants: {
-                orderBy: { name: 'asc' }
-            }
-        }
-    });
-
-    if (!step) {
-        // End of campaign?
-        console.log('No step found, campaign completed for this lead.');
-        return;
-    }
-
-    // 3.5 Check blocklist before sending
-    const blockedEmail = await prisma.blockedEmail.findFirst({
-        where: {
-            workspaceId: campaign.workspaceId,
-            email: lead.email.toLowerCase()
-        }
-    });
-
-    if (blockedEmail) {
-        console.log(`[Blocklist] Lead ${lead.email} is blocked. Skipping email.`);
-        // Update lead status to indicate they're blocked
-        await prisma.lead.update({
-            where: { id: lead.id },
-            data: { status: 'UNSUBSCRIBED' }
-        });
-        return;
-    }
-
-    // 3.6 Select variant if A/B testing is enabled
-    let selectedVariant: { id: string; name: string; subject: string | null; body: string; weight: number } | null = null;
-
-    if (step.variants && step.variants.length > 0) {
-        // Weighted random selection
-        const totalWeight = step.variants.reduce((sum, v) => sum + v.weight, 0);
-        let random = Math.random() * totalWeight;
-
-        for (const variant of step.variants) {
-            random -= variant.weight;
-            if (random <= 0) {
-                selectedVariant = variant;
-                break;
-            }
-        }
-
-        // Fallback to first variant if something went wrong
-        if (!selectedVariant) {
-            selectedVariant = step.variants[0];
-        }
-
-        console.log(`[A/B Test] Selected variant ${selectedVariant.name} for lead ${lead.email}`);
-    }
-
-    // 4. Select Email Account (Round Robin / Load Balancing)
-    // Simple Logic: Pick an account from the workspace that hasn't hit daily limit
-    const accounts = campaign.workspace.emailAccounts;
-    const validAccounts = accounts.filter(acc => acc.sentToday < acc.dailyLimit);
-
-    if (validAccounts.length === 0) {
-        console.log('All email accounts hit daily limits. Snoozing...');
-        await job.moveToDelayed(Date.now() + 60 * 60 * 1000, job.token);
-        return;
-    }
-
-    // Random rotation for now
-    const selectedAccount = validAccounts[Math.floor(Math.random() * validAccounts.length)];
-
-    // 5. Prepare Content (Spintax & Variables)
-    const variables = {
-        firstName: lead.firstName,
-        lastName: lead.lastName,
-        companyName: lead.companyName,
-        ...((lead.variables as Record<string, any>) || {})
-    };
-
-    // Use variant content if A/B testing, otherwise use step content
-    const rawSubject = selectedVariant ? selectedVariant.subject : step.subject;
-    const rawBody = selectedVariant ? selectedVariant.body : step.body;
-
-    const subject = rawSubject ? replaceVariables(replaceSpintax(rawSubject), variables) : null;
-    const body = replaceVariables(replaceSpintax(rawBody), variables);
-
-    console.log('[DEBUG] Prepared Email:', {
-        to: lead.email,
-        vars: variables,
-        subjectRaw: rawSubject,
-        subjectFinal: subject,
-        bodyFinal: body,
-        variant: selectedVariant?.name || 'none'
-    });
-
-    // 6. Send Email
-    // 6. Create Log & Enable Tracking (with variant tracking for A/B tests)
-    const log = await prisma.emailLog.create({
         data: {
-            leadId: lead.id,
-            campaignId: campaign.id,
-            emailAccountId: selectedAccount.id,
-            type: 'SENT',
-            subject: subject,
-            bodySnippet: body.substring(0, 100),
-            variantId: selectedVariant?.id || null,
-            sentAt: new Date()
-        }
+          nextScheduledAt: delay ? new Date(now.getTime() + delay) : null,
+        },
+      });
+    };
+    if (!isInSendingWindow(campaign.schedule, DateTime.fromJSDate(now))) return defer(60_000);
+    const step = await tx.campaignStep.findFirst({
+      where: { campaignId, order: stepOrder },
+      include: { variants: true },
     });
+    if (!step || sequenceError([step])) return defer(null);
+    const key = JSON.stringify([campaignId, leadId, stepOrder]);
+    if (await tx.emailLog.findUnique({ where: { deliveryKey: key }, select: { id: true } }))
+      return defer(null);
+    const reason = await suppressionReason(tx, campaign.workspaceId, lead.email);
+    if (reason) {
+      await tx.lead.update({
+        where: { id: leadId },
+        data: {
+          status: reason === "Bounced" ? "BOUNCED" : "UNSUBSCRIBED",
+          nextScheduledAt: null,
+        },
+      });
+      return;
+    }
+    let roll = Math.random() * 100;
+    const variant = step.variants.find((v) => (roll -= v.weight) < 0);
+    const copy = variant ?? step;
+    const variables = {
+      ...(lead.variables && typeof lead.variables === "object" ? lead.variables : {}),
+      email: lead.email,
+      firstName: lead.firstName,
+      lastName: lead.lastName,
+      companyName: lead.companyName,
+    };
+    const escaped = Object.fromEntries(Object.entries(variables).map(([k, value]) => [k, escapeHtml(value)]));
+    const subject = replaceVariables(replaceSpintax(copy.subject ?? ""), variables).replace(/[\r\n]+/g, " ");
+    const body = replaceVariables(replaceSpintax(copy.body), escaped);
+    if (!subject.trim() || !messageText(body)) {
+      // Personalization can erase an entire message. Let the operator correct the template.
+      await tx.campaign.update({
+        where: { id: campaignId },
+        data: {
+          status: "PAUSED",
+          pauseReason:
+            "Personalization left a blank subject or message in step " +
+            stepOrder +
+            ". Add fallback text before resuming.",
+        },
+      });
+      return defer(null);
+    }
+    const account = await reserveMailbox(tx, campaign.workspaceId, lead.assignedAccountId, now);
+    if (!account) return defer(60_000);
+    const messageId = outgoingId(account.email);
+    const log = await tx.emailLog.create({
+      data: {
+        deliveryKey: key,
+        leadId,
+        campaignId,
+        emailAccountId: account.id,
+        type: "PENDING",
+        subject,
+        bodySnippet: body,
+        variantId: variant?.id,
+        messageId,
+        sentAt: now,
+      },
+    });
+    await tx.lead.update({
+      where: { id: leadId },
+      data: { nextScheduledAt: null, assignedAccountId: account.id },
+    });
+    return { account, log, to: lead.email, subject, body, messageId };
+  });
+}
 
-    // Inject Tracking
-    const { injectTracking } = await import('../lib/tracking');
-    const trackedBody = injectTracking(body, log.id);
+export async function deliverStep(task: Task, now = new Date()) {
+  if (process.env.WORKERS_ENABLED !== "true" || process.env.DARKZBOX_DEMO === "1") return;
+  const payload = await reserve(task, now);
+  if (!payload) return;
+  const { account, log, to, subject, body, messageId } = payload;
+  try {
+    await sendEmailViaAccount(account, {
+      to,
+      subject,
+      messageId,
+      html: injectTracking(body, log.id),
+      text: messageText(body),
+    });
+  } catch (error) {
+    const bounced = invalidMailbox(error);
+    await prisma.$transaction(async (tx) => {
+      await tx.emailLog.update({ where: { id: log.id }, data: { type: bounced ? "BOUNCED" : "FAILED" } });
+      if (bounced) await markBounce(tx, account.workspaceId, to);
+      else
+        await tx.campaign.updateMany({
+          where: { id: task.campaignId, status: "ACTIVE" },
+          data: {
+            status: "PAUSED",
+            pauseReason: "Delivery could not be confirmed. Check your mailbox before resuming.",
+          },
+        });
+    });
+    if (bounced) return;
+    // An SMTP disconnect can happen after acceptance. Do not replay the send.
+    throw new Error("Campaign delivery needs review.");
+  }
 
-    // 7. Send Email
+  const { leadId, campaignId, stepOrder } = task;
+  await prisma.$transaction(async (tx) => {
+    const sentAt = new Date();
+    await tx.emailLog.update({ where: { id: log.id }, data: { type: "SENT", sentAt } });
+    const next = await tx.campaignStep.findFirst({ where: { campaignId, order: stepOrder + 1 } });
+    await tx.lead.updateMany({
+      where: { id: leadId, campaignId, status: { in: ["PENDING", "CONTACTED"] }, currentStep: stepOrder - 1 },
+      data: {
+        currentStep: stepOrder,
+        status: "CONTACTED",
+        nextScheduledAt: next
+          ? new Date(sentAt.getTime() + Math.max(60_000, next.waitDays * 86_400_000))
+          : null,
+      },
+    });
+  });
+}
+
+// Postgres owns due dates. Rebuild queued work after a Redis outage or a process restart.
+export async function enqueueDue(queue: Queue<Task>) {
+  const due = await prisma.lead.findMany({
+    where: {
+      nextScheduledAt: { lte: new Date() },
+      campaign: { status: "ACTIVE" },
+      status: { in: ["PENDING", "CONTACTED"] },
+    },
+    select: { id: true, campaignId: true, currentStep: true },
+    orderBy: [{ nextScheduledAt: "asc" }, { id: "asc" }],
+    take: 200,
+  });
+  if (due.length)
+    await queue.addBulk(
+      due.map(({ id, campaignId, currentStep }) => ({
+        name: "send-email",
+        data: { leadId: id, campaignId, stepOrder: currentStep + 1 },
+        opts: {
+          jobId: [campaignId, id, currentStep + 1].join("-"),
+          removeOnComplete: true,
+          removeOnFail: true,
+        },
+      })),
+    );
+}
+
+export function startCampaignWorker() {
+  const connection = redisConnection();
+  const queue = new Queue<Task>(CAMPAIGN_QUEUE_NAME, {
+    connection: { ...connection, maxRetriesPerRequest: 1 },
+  });
+  const worker = new Worker<Task>(CAMPAIGN_QUEUE_NAME, (job) => deliverStep(job.data), { connection });
+  const report = () => console.error("[Campaigns] Check Redis, database and held deliveries.");
+  worker.on("error", report).on("failed", report);
+  queue.on("error", report);
+  let active = false;
+  async function recover() {
+    if (active) return;
+    active = true;
     try {
-        const messageId = await sendEmailViaAccount(selectedAccount, {
-            to: lead.email,
-            subject: subject || "No Subject",
-            html: trackedBody
-        });
-
-        // 8. Update DB (Log MessageID, Account Stats, Lead Status)
-        await prisma.$transaction([
-            prisma.emailLog.update({
-                where: { id: log.id },
-                data: { messageId }
-            }),
-            prisma.emailAccount.update({
-                where: { id: selectedAccount.id },
-                data: {
-                    sentToday: { increment: 1 },
-                    lastSentAt: new Date()
-                }
-            }),
-            prisma.lead.update({
-                where: { id: lead.id },
-                data: {
-                    currentStep: stepOrder,
-                    status: 'CONTACTED'
-                }
-            })
-        ]);
-
-        // 8. Schedule Next Step
-        const nextStep = await prisma.campaignStep.findFirst({
-            where: { campaignId: campaign.id, order: stepOrder + 1 }
-        });
-
-        if (nextStep) {
-            // Add delay (waitDays)
-            // If waitDays is 0, maybe wait 1 day minimum? Or immediate? usually cold email has gaps.
-            const delayMs = Math.max(nextStep.waitDays * 24 * 60 * 60 * 1000, 60 * 1000); // Min 1 minute for safety
-
-            await emailQueue.add('send-email', {
-                leadId: lead.id,
-                campaignId: campaign.id,
-                stepOrder: nextStep.order
-            }, {
-                delay: delayMs,
-                jobId: `campaign-${campaign.id}-lead-${lead.id}-step-${nextStep.order}` // Dedup
-            });
-
-            console.log(`[Scheduler] Scheduled Step ${nextStep.order} for lead ${lead.email} in ${nextStep.waitDays} days`);
-        } else {
-            // No more steps, maybe mark lead as COMPLETED?
-            /* 
-            await prisma.lead.update({
-               where: { id: lead.id },
-               data: { status: 'COMPLETED' } 
-            });
-            */
-            console.log(`[Scheduler] Campaign completed for lead ${lead.email}`);
-        }
-
-        console.log(`Email sent successfully to ${lead.email} via ${selectedAccount.email}`);
-
-    } catch (error) {
-        console.error('Failed to send email:', error);
-        throw error; // BullMQ will retry
+      await enqueueDue(queue);
+    } catch {
+      report();
+    } finally {
+      active = false;
     }
-
-}, {
-    connection: {
-        host: process.env.REDIS_HOST || 'localhost',
-        port: parseInt(process.env.REDIS_PORT || '6379')
-    }
-});
+  }
+  const timer = setInterval(recover, 5000);
+  void recover();
+  return async () => {
+    clearInterval(timer);
+    await Promise.all([worker.close(), queue.close()]);
+  };
+}

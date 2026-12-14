@@ -1,125 +1,184 @@
 "use client";
 
-import { useState } from "react";
-import { Bot, Save, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import { Bot, Check, Clock3, KeyRound, Save, Send, SlidersHorizontal } from "lucide-react";
 import { RichTextEditor } from "@/components/RichTextEditor";
+import { useWorkspace } from "@/components/LayoutWrapper";
 
-interface ReplyGuyConfigProps {
-    initialConfig: {
-        enabled: boolean;
-        anthropicApiKey: string | null;
-        customPrompt: string | null;
-        businessContext: string | null;
-    } | null;
-    workspaceId: string;
-    onSave: (formData: FormData) => Promise<void>;
+interface ReplyGuyProps {
+  enabled: boolean;
+  workersEnabled: boolean;
+  hasKey: boolean;
+  context: string;
+  instructions: string;
+  onSave: (data: FormData) => Promise<void>;
 }
 
-export function ReplyGuyForm({ initialConfig, workspaceId, onSave }: ReplyGuyConfigProps) {
-    const [isSaving, setIsSaving] = useState(false);
-    const [status, setStatus] = useState<'idle' | 'success' | 'error'>('idle');
-    const [businessContext, setBusinessContext] = useState(initialConfig?.businessContext || '');
-    const [customPrompt, setCustomPrompt] = useState(initialConfig?.customPrompt || 'You are a helpful and professional assistant.');
+export function ReplyGuyForm({ enabled, workersEnabled, hasKey, context, instructions, onSave }: ReplyGuyProps) {
+  const { demo } = useWorkspace();
+  const [active, setActive] = useState(!demo && enabled);
+  const [businessContext, setBusinessContext] = useState(context);
+  const [customPrompt, setCustomPrompt] = useState(instructions);
+  const [apiKey, setApiKey] = useState("");
+  const [remove, setRemove] = useState(false);
+  const [state, setState] = useState<"idle" | "saving" | "error" | "saved">("idle");
+  const saving = state === "saving";
 
-    async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-        e.preventDefault();
-        setIsSaving(true);
-        setStatus('idle');
-
-        try {
-            const formData = new FormData(e.currentTarget);
-            formData.set('businessContext', businessContext);
-            formData.set('customPrompt', customPrompt);
-
-            await onSave(formData);
-            setStatus('success');
-            setTimeout(() => setStatus('idle'), 3000);
-        } catch (error) {
-            console.error(error);
-            setStatus('error');
-        } finally {
-            setIsSaving(false);
-        }
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    const form = new FormData(event.currentTarget);
+    form.set("businessContext", businessContext);
+    form.set("customPrompt", customPrompt);
+    setState("saving");
+    try {
+      await onSave(form);
+      setApiKey("");
+      setRemove(false);
+      setState("saved");
+    } catch {
+      setState("error");
     }
+  }
 
-    return (
-        <form onSubmit={handleSubmit} className="p-8 space-y-8 bg-white/5 border border-white/10 rounded-xl backdrop-blur-sm">
-            <input type="hidden" name="workspaceId" value={workspaceId} />
-
-            {/* Enable Toggle */}
-            <div className="flex items-center justify-between p-4 bg-white/5 rounded-lg border border-white/10">
-                <div>
-                    <h3 className="font-semibold text-white">Enable Auto-Responder</h3>
-                    <p className="text-sm text-white/50">Automatically reply to new leads using AI</p>
-                </div>
-                <label className="relative inline-flex items-center cursor-pointer">
-                    <input type="checkbox" name="enabled" className="sr-only peer" defaultChecked={initialConfig?.enabled} />
-                    <div className="w-11 h-6 bg-white/20 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-purple-500/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-purple-600"></div>
-                </label>
-            </div>
-
-            {/* API Key */}
-            <div className="space-y-3">
-                <label className="block text-sm font-medium text-white/70">Anthropic API Key</label>
-                <div className="relative">
-                    <input
-                        type="password"
-                        name="anthropicApiKey"
-                        defaultValue={initialConfig?.anthropicApiKey || ''}
-                        placeholder="sk-ant-..."
-                        className="w-full pl-4 pr-4 py-3 bg-black/40 border border-white/10 rounded-lg outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 font-mono text-sm text-white placeholder-white/20"
-                    />
-                </div>
-                {!initialConfig?.anthropicApiKey && (
-                    <p className="text-xs text-amber-400 flex items-center gap-1.5">
-                        <AlertTriangle className="w-3 h-3" />
-                        API Key is required for Reply Guy to work.
-                    </p>
-                )}
-            </div>
-
-            {/* Business Context */}
-            <div className="space-y-3">
-                <label className="block text-sm font-medium text-white/70">Business Context</label>
-                <p className="text-xs text-white/50">Describe your company, product, and value proposition. The AI uses this to generate relevant replies.</p>
-                <RichTextEditor
-                    content={businessContext}
-                    onChange={setBusinessContext}
-                    placeholder="We are Acme Corp, selling widgets..."
-                    minHeight="120px"
-                    showVariables={false}
+  return (
+    <form
+      onSubmit={submit}
+      onChange={() => setState("idle")}
+      className="grid min-w-0 items-start gap-5 xl:grid-cols-[1fr_330px]"
+    >
+      <div className="panel min-w-0 overflow-hidden">
+        <h2 className="flex items-center gap-2.5 border-b border-white/10 px-5 py-4 font-semibold">
+          <SlidersHorizontal size={17} className="text-violet-300" /> Reply instructions
+        </h2>
+        <div className="space-y-6 p-5" inert={saving}>
+          <section>
+            <h3 className="text-sm font-medium">Business context</h3>
+            <p className="muted mb-3 mt-1 text-[13px]">
+              Describe your offer, who it serves and what a good next step looks like.
+            </p>
+            <RichTextEditor
+              label="Business context"
+              content={businessContext}
+              showVariables={false}
+              minHeight="115px"
+              placeholder="We help independent shops set up online ordering. We offer a 15-minute walkthrough…"
+              onChange={(html) => {
+                setBusinessContext(html);
+                setState("idle");
+              }}
+            />
+          </section>
+          <section>
+            <h3 className="text-sm font-medium">Voice and guidelines</h3>
+            <p className="muted mb-3 mt-1 text-[13px]">
+              Set the tone, length and topics that need a human response.
+            </p>
+            <RichTextEditor
+              label="Voice and guidelines"
+              content={customPrompt}
+              showVariables={false}
+              minHeight="115px"
+              placeholder="Keep replies under 80 words and ask one question. Refer pricing questions to our team."
+              onChange={(html) => {
+                setCustomPrompt(html);
+                setState("idle");
+              }}
+            />
+          </section>
+        </div>
+      </div>
+      <aside className="space-y-4">
+        <div className="panel divide-y divide-white/10">
+          <div className="space-y-3 p-5">
+            <label className="flex items-center justify-between gap-3 font-semibold">
+              <span className="flex items-center gap-2.5">
+                <Bot size={19} className="text-violet-300" /> Automatic replies
+              </span>
+              <span className="relative inline-flex">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  name="enabled"
+                  checked={active}
+                  disabled={demo || saving}
+                  className="peer sr-only"
+                  onChange={(event) => {
+                    setActive(event.target.checked);
+                    setRemove(false);
+                  }}
                 />
-            </div>
-
-            {/* Custom Prompt */}
-            <div className="space-y-3">
-                <label className="block text-sm font-medium text-white/70">Custom System Instructions</label>
-                <p className="text-xs text-white/50">Specific instructions for tone, style, or constraints.</p>
-                <RichTextEditor
-                    content={customPrompt}
-                    onChange={setCustomPrompt}
-                    placeholder="You are a helpful and professional assistant."
-                    minHeight="100px"
-                    showVariables={false}
-                />
-            </div>
-
-            <div className="pt-4 border-t border-white/10 flex items-center justify-end gap-4">
-                {status === 'success' && (
-                    <span className="text-green-400 text-sm font-medium flex items-center gap-2 animate-in fade-in slide-in-from-bottom-2">
-                        <CheckCircle2 className="w-4 h-4" />
-                        Saved Successfully
-                    </span>
-                )}
-                <button
-                    type="submit"
-                    disabled={isSaving}
-                    className="bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white px-6 py-2.5 rounded-lg font-medium shadow-lg shadow-purple-900/20 flex items-center gap-2 transition-all hover:shadow-purple-900/40"
-                >
-                    <Save className="w-4 h-4" />
-                    {isSaving ? 'Saving...' : 'Save Configuration'}
-                </button>
-            </div>
-        </form>
-    );
+                <span className="h-6 w-11 rounded-full bg-white/15 transition-colors after:absolute after:left-1 after:top-1 after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-transform peer-checked:bg-violet-500 peer-checked:after:translate-x-5 peer-focus-visible:ring-2 peer-focus-visible:ring-violet-300 peer-disabled:opacity-50" />
+              </span>
+            </label>
+            <p className="muted text-[13px] leading-relaxed">
+              {demo
+                ? "You can save instructions in the demo. API keys and sending are disabled."
+                : "When enabled, incoming messages go to Anthropic. Claude can send replies without your review."}
+            </p>
+            {!demo && !workersEnabled && (
+              <p className="text-xs text-amber-300">
+                Workers are off. Saved settings will apply when workers start.
+              </p>
+            )}
+            {active !== enabled && !demo && workersEnabled && (
+              <p className="text-xs text-amber-300">
+                {active ? "Save to start automatic replies." : "Save to turn off automatic replies."}
+              </p>
+            )}
+          </div>
+          <fieldset className="space-y-2 p-5 text-[13px]" disabled={demo || saving}>
+            <label htmlFor="apiKey" className="flex items-center gap-2 font-medium">
+              <KeyRound size={15} /> Anthropic API key
+            </label>
+            <input
+              id="apiKey"
+              name="apiKey"
+              autoComplete="new-password"
+              type="password"
+              className="field w-full disabled:!opacity-80"
+              value={apiKey}
+              onChange={(event) => setApiKey(event.target.value)}
+              placeholder={hasKey ? "Saved · enter a replacement" : "sk-ant-…"}
+              disabled={remove}
+              required={active && !hasKey}
+              pattern="\S+"
+            />
+            {hasKey && !active && !demo && (
+              <label className="flex items-center gap-2 muted">
+                <input
+                  type="checkbox"
+                  checked={remove}
+                  onChange={(event) => setRemove(event.target.checked)}
+                  name="removeKey"
+                />{" "}
+                Remove saved key
+              </label>
+            )}
+          </fieldset>
+          <div className="space-y-3 p-5">
+            <button disabled={saving} className="btn primary w-full" type="submit">
+              {state === "saved" ? <Check size={16} /> : <Save size={16} />}
+              {saving ? "Saving…" : state === "saved" ? "Changes saved" : "Save changes"}
+            </button>
+            {state === "error" && (
+              <p role="alert" className="text-sm text-rose-300">
+                Couldn’t save changes. Your edits are still here. Try again.
+              </p>
+            )}
+          </div>
+        </div>
+        <div className="muted space-y-3 px-1 text-[13px] leading-relaxed">
+          <p className="flex gap-2.5">
+            <Clock3 size={16} className="mt-0.5 shrink-0" /> Replies wait for the active campaign’s sending window.
+            A valid schedule is required.
+          </p>
+          <p className="flex gap-2.5">
+            <Send size={16} className="mt-0.5 shrink-0" /> A newer message or a change to your reply settings
+            cancels a pending reply.
+          </p>
+        </div>
+      </aside>
+    </form>
+  );
 }

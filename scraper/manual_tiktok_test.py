@@ -4,7 +4,7 @@ import json
 import os
 
 # API Key from user
-API_KEY = "99d1e03c5bmshfe977f695d2d77bp166c47jsn225f18231ffd"
+API_KEY = os.environ["TIKTOK_RAPIDAPI_KEY"]
 HOST = "tiktok-scraper7.p.rapidapi.com"
 
 BASE_URL = f"https://{HOST}"

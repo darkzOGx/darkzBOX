@@ -1,199 +1,202 @@
-'use client';
+"use client";
 
-import { useState, useEffect } from 'react';
-import { X, Search, ChevronLeft, ChevronRight, UserPlus, Loader2, Check } from 'lucide-react';
-import { getUnassignedLeads, addLeadsToCampaign } from '@/actions/leads';
-import { cn } from '@/lib/utils';
+import { useEffect, useState, useTransition } from "react";
+import { ChevronLeft, ChevronRight, Search, UserPlus } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { addLeadsToCampaign, getUnassignedLeads } from "@/actions/leads";
+import { Modal } from "@/components/Modal";
+import { useWorkspace } from "@/components/LayoutWrapper";
 
-interface LeadSelectionModalProps {
-    isOpen: boolean;
-    onClose: () => void;
-    campaignId: string;
-}
+type Results = Awaited<ReturnType<typeof getUnassignedLeads>>;
+type Lead = Results["leads"][number];
 
-export function LeadSelectionModal({ isOpen, onClose, campaignId }: LeadSelectionModalProps) {
-    const [page, setPage] = useState(1);
-    const [search, setSearch] = useState('');
-    const [leads, setLeads] = useState<any[]>([]);
-    const [totalPages, setTotalPages] = useState(1);
-    const [loading, setLoading] = useState(true);
-    const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-    const [submitting, setSubmitting] = useState(false);
+export function LeadSelectionModal({
+  onClose,
+  campaignId,
+  active,
+}: {
+  onClose: () => void;
+  campaignId: string;
+  active: boolean;
+}) {
+  const { demo } = useWorkspace();
+  const router = useRouter();
+  const [page, setPage] = useState(1);
+  const [query, setQuery] = useState("");
+  const [data, setData] = useState<Results>();
+  const [error, setError] = useState("");
+  const [selection, setSelection] = useState<Map<string, Lead>>(new Map());
+  const [review, setReview] = useState(false);
+  const [busy, start] = useTransition();
 
-    useEffect(() => {
-        if (isOpen) {
-            fetchLeads();
-        }
-    }, [isOpen, page, search]); // Debounce search in real app
-
-    const fetchLeads = async () => {
-        setLoading(true);
+  useEffect(() => {
+    let cancelled = false;
+    setData(undefined);
+    setError("");
+    const id = setTimeout(
+      async () => {
         try {
-            const data = await getUnassignedLeads(page, 50, search);
-            setLeads(data.leads);
-            setTotalPages(data.totalPages);
-        } catch (error) {
-            console.error("Failed to fetch leads", error);
-        } finally {
-            setLoading(false);
+          const results = await getUnassignedLeads(page, 25, query.trim());
+          if (!cancelled) setData(results);
+        } catch {
+          if (!cancelled) setError("Could not load leads. Change the search or reopen this window.");
         }
-    };
-
-    const handleToggleSelect = (id: string) => {
-        const newSelected = new Set(selectedIds);
-        if (newSelected.has(id)) {
-            newSelected.delete(id);
-        } else {
-            newSelected.add(id);
-        }
-        setSelectedIds(newSelected);
-    };
-
-    const handleSelectAll = () => {
-        if (selectedIds.size === leads.length) {
-            setSelectedIds(new Set());
-        } else {
-            setSelectedIds(new Set(leads.map(l => l.id)));
-        }
-    };
-
-    const handleAddLeads = async () => {
-        if (selectedIds.size === 0) return;
-        setSubmitting(true);
-        try {
-            await addLeadsToCampaign(campaignId, Array.from(selectedIds));
-            onClose();
-            window.location.reload();
-        } catch (error) {
-            alert('Failed to add leads to campaign');
-        } finally {
-            setSubmitting(false);
-        }
-    };
-
-    if (!isOpen) return null;
-
-    return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" onClick={onClose}>
-            <div
-                className="bg-slate-900/95 border border-white/10 rounded-xl shadow-xl w-full max-w-4xl overflow-hidden animate-in fade-in zoom-in-95 duration-200 flex flex-col max-h-[80vh] backdrop-blur-sm"
-                onClick={e => e.stopPropagation()}
-            >
-                {/* Header */}
-                <div className="p-4 border-b border-white/10 flex items-center justify-between bg-white/5">
-                    <div>
-                        <h3 className="font-semibold text-white">Select Leads</h3>
-                        <p className="text-white/50 text-sm">Add existing leads to this campaign</p>
-                    </div>
-                    <button onClick={onClose} className="text-white/40 hover:text-white p-2 hover:bg-white/10 rounded-lg transition-colors">
-                        <X className="w-5 h-5" />
-                    </button>
-                </div>
-
-                {/* Search & Actions */}
-                <div className="p-4 border-b border-white/10 flex gap-4 items-center">
-                    <div className="relative flex-1">
-                        <Search className="absolute left-3 top-2.5 h-4 w-4 text-white/40" />
-                        <input
-                            type="text"
-                            placeholder="Search leads..."
-                            className="w-full pl-9 pr-4 py-2 text-sm bg-black/40 border border-white/10 rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none text-white placeholder-white/20"
-                            value={search}
-                            onChange={e => { setSearch(e.target.value); setPage(1); }}
-                        />
-                    </div>
-                    <button
-                        onClick={handleAddLeads}
-                        disabled={submitting || selectedIds.size === 0}
-                        className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors shadow-sm disabled:opacity-50 flex items-center gap-2 shadow-blue-900/20"
-                    >
-                        {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}
-                        Add {selectedIds.size} Leads
-                    </button>
-                </div>
-
-                {/* List */}
-                <div className="flex-1 overflow-y-auto p-0">
-                    <table className="w-full text-sm text-left">
-                        <thead className="bg-white/5 text-white/50 font-medium sticky top-0 border-b border-white/10 backdrop-blur-md">
-                            <tr>
-                                <th className="px-6 py-3 w-10">
-                                    <input
-                                        type="checkbox"
-                                        className="rounded border-white/20 bg-transparent text-blue-600 focus:ring-blue-500"
-                                        checked={leads.length > 0 && selectedIds.size === leads.length}
-                                        onChange={handleSelectAll}
-                                    />
-                                </th>
-                                <th className="px-6 py-3">Name</th>
-                                <th className="px-6 py-3">Email</th>
-                                <th className="px-6 py-3">Company</th>
-                                <th className="px-6 py-3">Current Campaign</th>
-                                <th className="px-6 py-3"></th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-white/5">
-                            {loading ? (
-                                <tr>
-                                    <td colSpan={6} className="py-12 text-center">
-                                        <Loader2 className="w-8 h-8 animate-spin text-white/20 mx-auto" />
-                                    </td>
-                                </tr>
-                            ) : leads.length === 0 ? (
-                                <tr><td colSpan={6} className="py-8 text-center text-white/50">No leads found.</td></tr>
-                            ) : leads.map(lead => (
-                                <tr
-                                    key={lead.id}
-                                    className={cn("hover:bg-white/5 transition-colors cursor-pointer", selectedIds.has(lead.id) && "bg-blue-500/10")}
-                                    onClick={() => handleToggleSelect(lead.id)}
-                                >
-                                    <td className="px-6 py-3">
-                                        <input
-                                            type="checkbox"
-                                            className="rounded border-white/20 bg-transparent text-blue-600 focus:ring-blue-500"
-                                            checked={selectedIds.has(lead.id)}
-                                            onChange={() => { }} // Handled by row click
-                                        />
-                                    </td>
-                                    <td className="px-6 py-3 font-medium text-white">
-                                        {(lead.firstName || lead.lastName) ? `${lead.firstName || ''} ${lead.lastName || ''}` : '-'}
-                                    </td>
-                                    <td className="px-6 py-3 text-white/60">{lead.email}</td>
-                                    <td className="px-6 py-3 text-white/60">{lead.companyName || '-'}</td>
-                                    <td className="px-6 py-3 text-white/50 text-xs">
-                                        {lead.campaign?.name || <span className="italic text-white/30">Unassigned</span>}
-                                    </td>
-                                    <td className="px-6 py-3 text-right">
-                                        {selectedIds.has(lead.id) && <Check className="w-4 h-4 text-blue-400 ml-auto" />}
-                                    </td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                </div>
-
-                {/* Footer Pagination */}
-                <div className="p-4 border-t border-white/10 bg-white/5 flex items-center justify-between text-sm text-white/50">
-                    <span>Page {page} of {totalPages}</span>
-                    <div className="flex gap-2">
-                        <button
-                            onClick={() => setPage(p => Math.max(1, p - 1))}
-                            disabled={page === 1}
-                            className="p-1 hover:bg-white/10 rounded disabled:opacity-30 transition-colors"
-                        >
-                            <ChevronLeft className="w-5 h-5" />
-                        </button>
-                        <button
-                            onClick={() => setPage(p => Math.min(totalPages, p + 1))}
-                            disabled={page === totalPages}
-                            className="p-1 hover:bg-white/10 rounded disabled:opacity-30 transition-colors"
-                        >
-                            <ChevronRight className="w-5 h-5" />
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </div>
+      },
+      query ? 220 : 0,
     );
-}
+    return () => {
+      cancelled = true;
+      clearTimeout(id);
+    };
+  }, [page, query]);
 
+  const available = (lead: Lead) =>
+    lead.campaignId !== campaignId && !["UNSUBSCRIBED", "BOUNCED"].includes(lead.status);
+  const selectable = data?.leads.filter(available) ?? [];
+  const all = selectable.length > 0 && selectable.every((l) => selection.has(l.id));
+
+  function select(leads: Lead[], checked: boolean) {
+    const updated = new Map(selection);
+    for (const lead of leads) {
+      if (checked) updated.set(lead.id, lead);
+      else updated.delete(lead.id);
+    }
+    setSelection(updated);
+    if (!updated.size) setReview(false);
+    setError("");
+  }
+
+  function move() {
+    setError("");
+    start(async () => {
+      try {
+        const result = await addLeadsToCampaign(campaignId, [...selection.keys()]);
+        if (!result.success) return setError(result.error ?? "Check the selection and try again.");
+        router.refresh();
+        onClose();
+      } catch {
+        setError("Could not confirm the move. Refresh to check the campaign before retrying.");
+      }
+    });
+  }
+
+  return (
+    <Modal
+      title={review ? "Review selected leads" : "Add existing leads"}
+      onClose={() => {
+        if (!busy) onClose();
+      }}
+      className="max-w-xl"
+    >
+      <p className="muted text-sm leading-relaxed">
+        Moving leads removes them from their current campaign and resets their progress to step one.
+      </p>
+      {active && !demo && (
+        <p className="mt-2 text-sm text-amber-300">This campaign is active. Moving leads will queue emails.</p>
+      )}
+      {!review && (
+        <>
+          <div className="relative mt-4">
+            <Search size={15} className="muted pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              aria-label="Search leads"
+              className="field w-full !pl-9"
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setPage(1);
+              }}
+              placeholder="Search leads…"
+            />
+          </div>
+          <div className="muted my-3 flex items-center justify-between gap-2 text-xs">
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={all}
+                disabled={!selectable.length}
+                onChange={(event) => select(selectable, event.target.checked)}
+              />{" "}
+              Select page
+            </label>
+            <div className="flex items-center gap-2">
+              <button
+                aria-label="Previous page"
+                className="btn icon"
+                disabled={!data || data.page <= 1}
+                onClick={() => setPage(data!.page - 1)}
+              >
+                <ChevronLeft size={15} />
+              </button>
+              {data?.page ?? 1} / {data?.totalPages || 1}
+              <button
+                aria-label="Next page"
+                className="btn icon"
+                disabled={!data || data.page >= data.totalPages}
+                onClick={() => setPage(data!.page + 1)}
+              >
+                <ChevronRight size={15} />
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+      <div
+        key={review ? "review" : page + query}
+        className="mt-3 max-h-[32dvh] divide-y divide-white/[.07] overflow-y-auto rounded-xl border border-white/10"
+      >
+        {!review && !data?.leads.length && !error && (
+          <p role="status" className="muted px-4 py-8 text-center text-sm">
+            {data ? "No matching leads." : "Loading leads…"}
+          </p>
+        )}
+        {(review ? [...selection.values()] : (data?.leads ?? [])).map((lead) => (
+          <label
+            key={lead.id}
+            className="flex cursor-pointer items-center gap-3 px-4 py-3 hover:bg-white/[.04] has-[:disabled]:cursor-default has-[:disabled]:opacity-60"
+          >
+            <input
+              type="checkbox"
+              checked={selection.has(lead.id)}
+              disabled={busy || !available(lead)}
+              onChange={(event) => select([lead], event.target.checked)}
+            />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-medium">
+                {[lead.firstName, lead.lastName].filter(Boolean).join(" ") || lead.email}
+              </span>
+              <span className="muted block truncate text-xs leading-5">
+                {(lead.firstName || lead.lastName) && lead.email + " · "}
+                {lead.campaign.name}
+              </span>
+            </span>
+            <span className="muted text-xs capitalize">
+              {campaignId === lead.campaignId ? "Already added" : lead.status.toLowerCase()}
+            </span>
+          </label>
+        ))}
+      </div>
+      {error && (
+        <p role="alert" className="mt-3 text-sm text-rose-300">
+          {error}
+        </p>
+      )}
+      <footer className="mt-5 flex flex-wrap items-center justify-between gap-2">
+        <button className="btn" disabled={busy} onClick={() => (review ? setReview(false) : onClose())}>
+          {review ? "Back" : "Cancel"}
+        </button>
+        <button
+          className="btn primary"
+          disabled={busy || !selection.size}
+          onClick={review ? move : () => setReview(true)}
+        >
+          <UserPlus size={15} />{" "}
+          {busy
+            ? "Moving…"
+            : (review ? "Move " : "Review ") + selection.size + (selection.size === 1 ? " lead" : " leads")}
+        </button>
+      </footer>
+    </Modal>
+  );
+}

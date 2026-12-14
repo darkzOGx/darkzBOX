@@ -1,23 +1,25 @@
-from config import Config
-from app.models import Base
-from sqlalchemy import create_engine
 import logging
 
-# Configure logging
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+from app.database import database_engine
+from app.models import Base
+
 
 def init_db():
-    logger.info(f"Connecting to database at {Config.DATABASE_URI}...")
-    engine = create_engine(Config.DATABASE_URI)
-    
-    logger.info("Creating tables...")
-    Base.metadata.create_all(engine)
-    logger.info("Tables created successfully.")
+    with database_engine() as engine:
+        logging.info("Creating missing tables on %s.", engine.dialect.name)
+        Base.metadata.create_all(engine)
+        logging.info("Tables ready.")
 
-if __name__ == "__main__":
+
+def main():
+    logging.basicConfig(level=logging.INFO)
     try:
         init_db()
-    except Exception as e:
-        logger.error(f"Error initializing database: {e}")
-        logger.error("Please ensure PostgreSQL is running and the credentials in .env are correct.")
+    except Exception as error:
+        logging.error("Database initialization failed (%s). Check DATABASE_URL and database access.", type(error).__name__)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

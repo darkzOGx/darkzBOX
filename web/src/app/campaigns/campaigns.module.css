@@ -1,0 +1,133 @@
+.list {
+  container-type: inline-size;
+}
+
+.table {
+  width: 100%;
+  text-align: left;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.table th,
+.table td {
+  padding: 19px 12px;
+  vertical-align: middle;
+}
+
+.table th:first-child {
+  padding-left: 22px;
+}
+.table :is(th, td):last-child {
+  padding-right: 22px;
+}
+
+.table thead th {
+  padding-block: 13px;
+  background: rgb(255 255 255 / 2%);
+  color: #aaaab7;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.table tbody tr {
+  border-top: 1px solid rgb(255 255 255 / 6%);
+  transition: background 0.18s;
+}
+
+.table tbody tr:hover {
+  background: rgb(255 255 255 / 2%);
+}
+.table tbody th {
+  width: 32%;
+  overflow-wrap: anywhere;
+}
+.table tbody th svg {
+  flex-shrink: 0;
+}
+.table td:not(:last-child) {
+  white-space: nowrap;
+}
+.table td:nth-child(3) {
+  min-width: 135px;
+}
+.table td:last-child {
+  width: 130px;
+}
+
+@container (max-width: 875px) {
+  .table,
+  .table tbody {
+    display: block;
+  }
+  .table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .table tbody tr {
+    display: grid;
+    grid-template-columns: 1.2fr 0.8fr 1fr 1fr;
+    gap: 16px 8px;
+    align-items: start;
+    padding: 18px;
+  }
+  .table tbody :is(th, td):nth-child(n) {
+    padding: 0;
+    width: auto;
+    min-width: 0;
+  }
+  .table tbody th {
+    grid-column: 1 / 4;
+  }
+  .table td:nth-child(2) {
+    justify-self: end;
+  }
+  .table td[data-label]::before {
+    display: block;
+    margin-bottom: 5px;
+    content: attr(data-label);
+    color: #aaaab7;
+    font-size: 12px;
+    white-space: normal;
+  }
+  .table td:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@container (max-width: 420px) {
+  .table tbody tr {
+    padding: 16px;
+    grid-template-columns: 1.5fr 0.85fr 1fr 1fr;
+  }
+  .table td:nth-child(2) {
+    align-self: center;
+  }
+  .table td[data-label] {
+    font-size: 12px;
+  }
+  .table td[data-label]::before {
+    font-size: 11px;
+  }
+}
+
+@container (max-width: 336px) {
+  .table tbody tr {
+    grid-template-columns: 1fr 1fr;
+  }
+  .table tbody th {
+    grid-column: 1 / -1;
+  }
+  .table td:nth-child(2) {
+    grid-area: 4 / 1;
+    justify-self: start;
+    align-self: center;
+  }
+  .table td:last-child {
+    grid-area: 4 / 2;
+  }
+}

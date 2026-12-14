@@ -23,198 +23,210 @@ model Workspace {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  members       WorkspaceMember[]
-  emailAccounts EmailAccount[]
-  campaigns     Campaign[]
-  templates     Template[]
+  members        WorkspaceMember[]
+  emailAccounts  EmailAccount[]
+  campaigns      Campaign[]
+  templates      Template[]
   replyGuyConfig ReplyGuyConfig?
 }
 
 model WorkspaceMember {
-  id          String    @id @default(cuid())
+  id          String @id @default(cuid())
   userId      String
   workspaceId String
-  role        String    @default("MEMBER") // OWNER, ADMIN, MEMBER
-  
-  user        User      @relation(fields: [userId], references: [id])
-  workspace   Workspace @relation(fields: [workspaceId], references: [id])
+  role        String @default("MEMBER") // OWNER, ADMIN, MEMBER
+
+  user      User      @relation(fields: [userId], references: [id])
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
 
   @@unique([userId, workspaceId])
 }
 
 // Connected SMTP/IMAP Accounts
 model EmailAccount {
-  id          String    @id @default(cuid())
+  id          String  @id @default(cuid())
   workspaceId String
   email       String
   name        String?
-  provider    String   @default("SMTP") // SMTP, GMAIL, OUTLOOK
-  
-  // Credentials (should be encrypted at app level)
-  smtpHost    String
-  smtpPort    Int
-  smtpUser    String
-  smtpPass    String
-  imapHost    String
-  imapPort    Int
-  imapUser    String
-  imapPass    String? // Optional if using OAuth
-  
+  provider    String  @default("SMTP") // SMTP, GMAIL, OUTLOOK
+
+  // Passwords and tokens are encrypted by the application.
+  smtpHost       String
+  smtpPort       Int
+  smtpUser       String
+  smtpPass       String
+  imapHost       String
+  imapPort       Int
+  imapUser       String
+  imapPass       String? // Optional if using OAuth
+  imapCursor     Json?
+  disconnectedAt DateTime?
+
   // OAuth Credentials
-  accessToken   String?
-  refreshToken  String?
-  expiresAt     Int? // Timestamp
-  tokenType     String?
-  idToken       String?
-  
+  accessToken  String?
+  refreshToken String?
+  expiresAt    Int? // Timestamp
+  tokenType    String?
+  idToken      String?
+
   // Limits & configuration
-  dailyLimit    Int       @default(50)
-  sentToday     Int       @default(0)
-  lastSentAt    DateTime?
-  
+  dailyLimit Int       @default(50)
+  sentToday  Int       @default(0)
+  lastSentAt DateTime?
+
   // Warmup configuration
-  warmupEnabled Boolean   @default(false)
-  
-  workspace     Workspace @relation(fields: [workspaceId], references: [id])
-  logs          EmailLog[]
-  leads         Lead[]    @relation("AssignedAccount") // For sticky sender mapping
+  warmupEnabled Boolean @default(false)
+
+  workspace Workspace  @relation(fields: [workspaceId], references: [id])
+  logs      EmailLog[]
+  leads     Lead[]     @relation("AssignedAccount") // For sticky sender mapping
+
+  @@unique([workspaceId, email])
 }
 
 model Campaign {
-  id          String    @id @default(cuid())
+  id          String @id @default(cuid())
   workspaceId String
   name        String
-  status      String    @default("DRAFT") // DRAFT, ACTIVE, PAUSED, COMPLETED
-  
+  status      String @default("DRAFT") // DRAFT, ACTIVE, PAUSED, COMPLETED
+
+  pauseReason String?
+
   // Schedule Window (stored as JSON)
   // e.g., { "days": [1,2,3,4,5], "start": "09:00", "end": "17:00", "timezone": "America/New_York" }
-  schedule    Json?     
-  
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-  
-  workspace   Workspace @relation(fields: [workspaceId], references: [id])
-  steps       CampaignStep[]
-  leads       Lead[]
-  logs        EmailLog[]
+  schedule Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  workspace Workspace      @relation(fields: [workspaceId], references: [id])
+  steps     CampaignStep[]
+  leads     Lead[]
+  logs      EmailLog[]
 }
 
 model CampaignStep {
-  id          String   @id @default(cuid())
-  campaignId  String
-  order       Int      // 1, 2, 3...
-  waitDays    Int      @default(0) // Wait time before this step
+  id         String @id @default(cuid())
+  campaignId String
+  order      Int // 1, 2, 3...
+  waitDays   Int    @default(0) // Wait time before this step
 
-  subject     String?  // Null for follow-ups (replies to previous thread)
-  body        String   // Supports Spintax and HTML rich text
+  subject String? // Null for follow-ups (replies to previous thread)
+  body    String // Supports Spintax and HTML rich text
 
   // A/B Testing: if variants exist, use them instead of subject/body
-  variants    CampaignStepVariant[]
+  variants CampaignStepVariant[]
 
-  campaign    Campaign @relation(fields: [campaignId], references: [id])
+  campaign Campaign @relation(fields: [campaignId], references: [id])
 }
 
 // A/B Test Variants for campaign steps
 model CampaignStepVariant {
-  id            String   @id @default(cuid())
-  stepId        String
-  name          String   @default("A") // A, B, C, etc.
-  subject       String?  // Variant subject line
-  body          String   // Variant body content (HTML rich text)
-  weight        Int      @default(50) // Distribution weight (percentage)
+  id      String  @id @default(cuid())
+  stepId  String
+  name    String  @default("A") // A, B, C, etc.
+  subject String? // Variant subject line
+  body    String // Variant body content (HTML rich text)
+  weight  Int     @default(50) // Distribution weight (percentage)
 
-  step          CampaignStep @relation(fields: [stepId], references: [id], onDelete: Cascade)
-  sentLogs      EmailLog[]   @relation("VariantLogs")
+  step     CampaignStep @relation(fields: [stepId], references: [id], onDelete: Cascade)
+  sentLogs EmailLog[]   @relation("VariantLogs")
 
-  createdAt     DateTime @default(now())
+  createdAt DateTime @default(now())
 }
 
 model Lead {
-  id          String   @id @default(cuid())
+  id          String  @id @default(cuid())
   campaignId  String
   email       String
   firstName   String?
   lastName    String?
   companyName String?
-  variables   Json?    // Custom variables for replacement
-  
-  status      String   @default("PENDING") // PENDING, CONTACTED, REPLIED, BOUNCED, UNSUBSCRIBED
-  
+  variables   Json? // Custom variables for replacement
+
+  status String @default("PENDING") // PENDING, CONTACTED, REPLIED, BOUNCED, UNSUBSCRIBED
+
   // Progression
-  currentStep Int      @default(0)
+  currentStep     Int       @default(0)
   nextScheduledAt DateTime?
-  
+
   // Affinity
   assignedAccountId String?
   assignedAccount   EmailAccount? @relation("AssignedAccount", fields: [assignedAccountId], references: [id])
-  
-  campaign    Campaign @relation(fields: [campaignId], references: [id])
-  logs        EmailLog[]
-  
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  lastReadAt  DateTime? @default(now())
+
+  campaign Campaign   @relation(fields: [campaignId], references: [id])
+  logs     EmailLog[]
+
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  lastReadAt DateTime? @default(now())
 
   @@unique([campaignId, email])
+  @@index([nextScheduledAt, id])
 }
 
 model EmailLog {
-  id             String   @id @default(cuid())
+  id             String  @id @default(cuid())
   leadId         String?
   emailAccountId String
-  campaignId     String?  // For easier analytics
+  campaignId     String? // For easier analytics
 
-  type           String   // SENT, OPENED, REPLIED, BOUNCED
-  messageId      String?  // Message-ID header for threading
-  threadId       String?  // Gmail Thread ID or computed thread key
+  type        String // PENDING, SENT, FAILED, MANUAL_SENT, AI_REPLY, OPENED, CLICKED, REPLIED, BOUNCED
+  messageId   String? // Message-ID header for threading
+  threadId    String? // Gmail Thread ID or computed thread key
+  importKey   String? @unique
+  deliveryKey String? @unique
 
-  subject        String?
-  bodySnippet    String?
+  subject     String?
+  bodySnippet String?
 
   // A/B Testing: track which variant was sent
-  variantId      String?
-  variant        CampaignStepVariant? @relation("VariantLogs", fields: [variantId], references: [id])
+  variantId String?
+  variant   CampaignStepVariant? @relation("VariantLogs", fields: [variantId], references: [id])
 
-  sentAt         DateTime @default(now())
+  sentAt DateTime @default(now())
 
-  lead           Lead?         @relation(fields: [leadId], references: [id])
-  emailAccount   EmailAccount  @relation(fields: [emailAccountId], references: [id])
-  campaign       Campaign?     @relation(fields: [campaignId], references: [id])
+  lead         Lead?        @relation(fields: [leadId], references: [id])
+  emailAccount EmailAccount @relation(fields: [emailAccountId], references: [id])
+  campaign     Campaign?    @relation(fields: [campaignId], references: [id])
+
+  @@index([emailAccountId, messageId])
+  @@index([leadId, sentAt])
 }
 
 model ReplyGuyConfig {
-  id              String    @id @default(cuid())
-  workspaceId     String    @unique
-  enabled         Boolean   @default(false)
+  id              String  @id @default(cuid())
+  workspaceId     String  @unique
+  enabled         Boolean @default(false)
   anthropicApiKey String?
-  customPrompt    String?   // "You are a helpful assistant..."
-  businessContext String?   // "We sell widgets..."
-  
-  updatedAt       DateTime  @updatedAt
-  
-  workspace       Workspace @relation(fields: [workspaceId], references: [id])
+  customPrompt    String? // "You are a helpful assistant..."
+  businessContext String? // "We sell widgets..."
+
+  updatedAt DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
 }
 
 model Template {
-  id          String    @id @default(cuid())
+  id          String   @id @default(cuid())
   workspaceId String
   name        String
   content     String
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
-  workspace   Workspace @relation(fields: [workspaceId], references: [id])
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
 }
 
 // Blocklist for preventing emails to specific addresses
 model BlockedEmail {
-  id          String    @id @default(cuid())
+  id          String   @id @default(cuid())
   workspaceId String
   email       String
   firstName   String?
   lastName    String?
-  reason      String?   // Optional reason for blocking
-  createdAt   DateTime  @default(now())
+  reason      String? // Optional reason for blocking
+  createdAt   DateTime @default(now())
 
   @@unique([workspaceId, email])
   @@index([email])
@@ -226,99 +238,107 @@ model BlockedEmail {
 
 // SMTP Configuration for Sender
 model SenderConfig {
-  id            String    @id @default(cuid())
-  workspaceId   String    @unique
-  smtpHost      String
-  smtpPort      Int       @default(587)
-  smtpUser      String
-  smtpPass      String
-  fromName      String?
-  fromEmail     String
-  useTls        Boolean   @default(true)
-  dailyLimit    Int       @default(500)
-  delayBetween  Int       @default(5) // seconds between emails
+  id             String    @id @default(cuid())
+  workspaceId    String    @unique
+  smtpHost       String
+  smtpPort       Int       @default(587)
+  smtpUser       String
+  smtpPass       String
+  fromName       String?
+  fromEmail      String
+  useTls         Boolean   @default(true)
+  dailyLimit     Int       @default(500)
+  delayBetween   Int       @default(5) // seconds between emails
+  attemptedToday Int       @default(0)
+  lastAttemptAt  DateTime?
 
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 // Email templates for Sender
 model SenderTemplate {
-  id          String    @id @default(cuid())
+  id          String @id @default(cuid())
   workspaceId String
   name        String
   subject     String
-  body        String    // HTML body with variable placeholders
+  body        String // HTML body with variable placeholders
 
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  campaigns   SenderCampaign[]
+  campaigns SenderCampaign[]
 }
 
 // Lead groups for Sender
 model SenderLeadGroup {
-  id          String    @id @default(cuid())
+  id          String @id @default(cuid())
   workspaceId String
   name        String
 
-  leads       SenderLead[]
-  campaigns   SenderCampaign[]
+  leads     SenderLead[]
+  campaigns SenderCampaign[]
 
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 // Individual leads in a group
 model SenderLead {
-  id          String    @id @default(cuid())
-  groupId     String
-  email       String
-  firstName   String?
-  lastName    String?
-  company     String?
-  customVars  Json?     // Custom variables for template replacement
+  id         String  @id @default(cuid())
+  groupId    String
+  email      String
+  firstName  String?
+  lastName   String?
+  company    String?
+  customVars Json? // Custom variables for template replacement
 
-  group       SenderLeadGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  group SenderLeadGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
 
-  createdAt   DateTime  @default(now())
+  createdAt DateTime @default(now())
 
   @@unique([groupId, email])
 }
 
 // Sender campaign runs
 model SenderCampaign {
-  id            String    @id @default(cuid())
-  workspaceId   String
-  name          String
-  templateId    String
-  leadGroupId   String
+  id          String @id @default(cuid())
+  workspaceId String
+  name        String
+  templateId  String
+  leadGroupId String
 
-  status        String    @default("PENDING") // PENDING, RUNNING, PAUSED, COMPLETED, FAILED
-  totalLeads    Int       @default(0)
-  sentCount     Int       @default(0)
-  failedCount   Int       @default(0)
+  status          String  @default("PENDING") // PENDING, RUNNING, PAUSED, COMPLETED, FAILED
+  totalLeads      Int     @default(0)
+  sentCount       Int     @default(0)
+  failedCount     Int     @default(0)
+  skippedCount    Int     @default(0)
+  subjectSnapshot String?
+  bodySnapshot    String?
 
-  startedAt     DateTime?
-  completedAt   DateTime?
-  lastError     String?
+  startedAt   DateTime?
+  completedAt DateTime?
+  lastError   String?
 
-  template      SenderTemplate  @relation(fields: [templateId], references: [id])
-  leadGroup     SenderLeadGroup @relation(fields: [leadGroupId], references: [id])
-  logs          SenderLog[]
+  template  SenderTemplate  @relation(fields: [templateId], references: [id])
+  leadGroup SenderLeadGroup @relation(fields: [leadGroupId], references: [id])
+  logs      SenderLog[]
 
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 // Logs for sender campaigns
 model SenderLog {
-  id          String    @id @default(cuid())
-  campaignId  String
-  email       String
-  status      String    // SENT, FAILED
-  error       String?
-  sentAt      DateTime  @default(now())
+  id         String   @id @default(cuid())
+  campaignId String
+  email      String
+  status     String // PENDING, IN_FLIGHT, SENT, FAILED, SKIPPED
+  error      String?
+  sentAt     DateTime @default(now())
 
-  campaign    SenderCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  campaign SenderCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId, status])
+  @@index([status, sentAt])
 }

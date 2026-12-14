@@ -1,3 +1,4 @@
+import os
 
 import asyncio
 import httpx
@@ -7,7 +8,7 @@ from app.scrapers.instagram import GraphQLScraper
 async def compare_hashtags():
     base_host = Config.RAPIDAPI_HOST
     headers = {
-        "x-rapidapi-key": "f170dc0e15msh45782e3a77bb907p104959jsn194792336a38",
+        "x-rapidapi-key": os.environ["RAPIDAPI_KEY"],
         "x-rapidapi-host": base_host
     }
     

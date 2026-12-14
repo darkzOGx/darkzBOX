@@ -1,25 +1,29 @@
 import type { Metadata } from "next";
-import { LayoutWrapper } from "@/components/LayoutWrapper";
-import { Inter } from "next/font/google";
+import "@fontsource-variable/inter";
 import "./globals.css";
-
-const inter = Inter({ subsets: ["latin"] });
+import "./shell.css";
+import { LayoutWrapper } from "@/components/LayoutWrapper";
+import { demo } from "@/lib/demo";
 
 export const metadata: Metadata = {
-    title: "darkzBOX",
-    description: "High volume cold email platform",
+  title: "darkzBOX · Outreach workspace",
+  description: "Plan email campaigns, organize leads and manage conversations.",
 };
 
-export default function RootLayout({
-    children,
-}: Readonly<{
-    children: React.ReactNode;
-}>) {
-    return (
-        <html lang="en" suppressHydrationWarning>
-            <body className={`${inter.className} bg-slate-950 text-white antialiased`} suppressHydrationWarning>
-                <LayoutWrapper>{children}</LayoutWrapper>
-            </body>
-        </html>
-    );
+export const dynamic = "force-dynamic";
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en">
+      <body>
+        <LayoutWrapper
+          workers={process.env.WORKERS_ENABLED === "true"}
+          demo={demo}
+          name={demo ? "Alex Morgan" : process.env.ADMIN_USERNAME || "Admin"}
+        >
+          {children}
+        </LayoutWrapper>
+      </body>
+    </html>
+  );
 }

@@ -1,3 +1,4 @@
+import os
 
 import urllib.request
 import json
@@ -7,7 +8,7 @@ def manual_curl():
     url = "https://instagram-scraper-stable-api.p.rapidapi.com/search_hashtag.php?hashtag=socalfoodie"
     headers = {
         "x-rapidapi-host": "instagram-scraper-stable-api.p.rapidapi.com",
-        "x-rapidapi-key": "f170dc0e15msh45782e3a77bb907p104959jsn194792336a38"
+        "x-rapidapi-key": os.environ["RAPIDAPI_KEY"]
     }
     
     print(f"--- EXECUTING MANUAL CURL REPLICA (urllib) ---")

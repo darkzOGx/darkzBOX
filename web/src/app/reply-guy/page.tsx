@@ -1,68 +1,62 @@
-import { PrismaClient } from "@prisma/client";
 import { revalidatePath } from "next/cache";
-import { Bot } from "lucide-react";
-
-export const dynamic = 'force-dynamic';
+import { prisma } from "@/lib/prisma";
+import { demo } from "@/lib/demo";
 import { ReplyGuyForm } from "./ReplyGuyForm";
 
-const prisma = new PrismaClient();
+export const dynamic = "force-dynamic";
 
-async function updateConfig(formData: FormData) {
-    "use server";
+async function updateConfig(form: FormData) {
+  "use server";
 
-    const workspaceId = formData.get("workspaceId") as string;
-    const enabled = formData.get("enabled") === "on";
-    const anthropicApiKey = formData.get("anthropicApiKey") as string;
-    const customPrompt = formData.get("customPrompt") as string;
-    const businessContext = formData.get("businessContext") as string;
+  const workspace = await prisma.workspace.findFirst({ select: { id: true } });
+  if (!workspace) throw new Error("Missing workspace");
 
-    // Upsert config
-    const existing = await prisma.replyGuyConfig.findUnique({
-        where: { workspaceId }
+  const enabled = !demo && form.get("enabled") === "on";
+  const replacement = demo ? "" : String(form.get("apiKey") || "").trim();
+  const removeKey = !demo && form.get("removeKey") === "on";
+  if ((removeKey && enabled) || /\s/.test(replacement)) throw new Error("Invalid API key setting");
+  if (enabled && !replacement) {
+    const current = await prisma.replyGuyConfig.findUnique({
+      where: { workspaceId: workspace.id },
+      select: { anthropicApiKey: true },
     });
+    if (!current?.anthropicApiKey?.trim()) throw new Error("Missing API key");
+  }
 
-    if (existing) {
-        await prisma.replyGuyConfig.update({
-            where: { id: existing.id },
-            data: { enabled, anthropicApiKey, customPrompt, businessContext }
-        });
-    } else {
-        await prisma.replyGuyConfig.create({
-            data: { workspaceId, enabled, anthropicApiKey, customPrompt, businessContext }
-        });
-    }
-
-    revalidatePath("/reply-guy");
+  const data = {
+    enabled,
+    businessContext: String(form.get("businessContext") || ""),
+    customPrompt: String(form.get("customPrompt") || ""),
+    anthropicApiKey: removeKey ? null : replacement || undefined,
+  };
+  await prisma.replyGuyConfig.upsert({
+    where: { workspaceId: workspace.id },
+    create: { workspaceId: workspace.id, ...data },
+    update: data,
+  });
+  revalidatePath("/reply-guy");
 }
 
 export default async function ReplyGuyPage() {
-    const workspace = await prisma.workspace.findFirst();
-
-    if (!workspace) {
-        return <div className="p-8">No workspace found. Please run seed.</div>;
-    }
-
-    const config = await prisma.replyGuyConfig.findUnique({
-        where: { workspaceId: workspace.id }
-    });
-
-    return (
-        <div className="p-8 max-w-4xl mx-auto">
-            <div className="flex items-center gap-3 mb-8">
-                <div className="h-12 w-12 bg-purple-500/10 border border-purple-500/20 text-purple-400 rounded-xl flex items-center justify-center">
-                    <Bot className="w-6 h-6" />
-                </div>
-                <div>
-                    <h1 className="text-2xl font-bold text-white">Reply Guy Configuration</h1>
-                    <p className="text-sm text-white/50">Automate your email responses with Claude AI</p>
-                </div>
-            </div>
-
-            <ReplyGuyForm
-                initialConfig={config}
-                workspaceId={workspace.id}
-                onSave={updateConfig}
-            />
+  const workspace = await prisma.workspace.findFirst({ include: { replyGuyConfig: true } });
+  if (!workspace) return <div className="page">Initialize a workspace to configure automatic replies.</div>;
+  const config = workspace.replyGuyConfig;
+  return (
+    <div className="page space-y-6">
+      <header className="page-head">
+        <div>
+          <h1>Reply Guy</h1>
+          <p>Choose how Claude responds to incoming campaign replies.</p>
         </div>
-    );
+      </header>
+      <ReplyGuyForm
+        enabled={!!config?.enabled}
+        workersEnabled={process.env.WORKERS_ENABLED === "true"}
+        hasKey={!!config?.anthropicApiKey?.trim()}
+        context={config?.businessContext ?? ""}
+        instructions={config?.customPrompt ?? "You are a helpful and professional assistant."}
+        onSave={updateConfig}
+      />
+    </div>
+  );
 }

@@ -1,26 +1,26 @@
-import { getCampaigns } from '@/actions';
-import ScraperInterface from './client';
+import { prisma } from "@/lib/prisma";
+import ScraperInterface from "./client";
 
-export const dynamic = 'force-dynamic';
+export const dynamic = "force-dynamic";
 
 export default async function ScraperPage() {
-    // Fetch campaigns for the import dropdown
-    const campaigns = await getCampaigns();
+  const workspace = await prisma.workspace.findFirst({ select: { id: true } });
+  if (!workspace) return <div className="page">Initialize a workspace before discovering profiles.</div>;
+  const campaigns = await prisma.campaign.findMany({
+    where: { workspaceId: workspace.id, status: "DRAFT" },
+    select: { id: true, name: true, status: true },
+    orderBy: { createdAt: "desc" },
+  });
 
-    return (
-        <div className="min-h-screen bg-slate-950 text-white p-8">
-            <div className="max-w-7xl mx-auto">
-                <div className="mb-10">
-                    <h1 className="text-4xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400">
-                        Social Intelligence
-                    </h1>
-                    <p className="text-white/50 mt-2 text-lg">
-                        Discover and import leads directly from TikTok and Instagram using advanced dorking.
-                    </p>
-                </div>
-
-                <ScraperInterface campaigns={campaigns} />
-            </div>
+  return (
+    <div className="page min-w-0 space-y-6">
+      <header className="page-head">
+        <div>
+          <h1>Social discovery</h1>
+          <p>Review Instagram and TikTok profiles before adding leads to a draft campaign.</p>
         </div>
-    );
+      </header>
+      <ScraperInterface campaigns={campaigns} hasFirecrawlKey={!!process.env.FIRECRAWL_API_KEY?.trim()} />
+    </div>
+  );
 }

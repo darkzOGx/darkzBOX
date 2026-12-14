@@ -1,184 +1,165 @@
-'use client';
+"use client";
 
-import { Play, Pause, MoreHorizontal, Trash2, Edit } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
+import { ArrowUpRight, Pencil, Search, Send } from "lucide-react";
+import type { getCampaigns } from "@/actions";
+import { CampaignAction, CampaignStatus } from "@/components/CampaignControls";
+import { CampaignIcon } from "@/components/CampaignIcon";
 import { cn } from "@/lib/utils";
-import { useRouter } from "next/navigation";
-import { toggleCampaignStatus, deleteCampaign } from "@/actions";
-import { useState, useRef, useEffect } from "react";
+import styles from "@/app/campaigns/campaigns.module.css";
 
-interface Campaign {
-    id: string;
-    name: string;
-    status: string;
-    sent: number;
-    leads: number;
-    openRate: string;
-    replyRate: string;
-    created: string;
-}
+const filters = ["All", "Active", "Paused", "Draft", "Completed"];
 
-export function CampaignsTable({ campaigns }: { campaigns: Campaign[] }) {
-    const router = useRouter();
-    const [openMenuId, setOpenMenuId] = useState<string | null>(null);
-    const menuRef = useRef<HTMLDivElement>(null);
+export function CampaignsTable({ campaigns }: { campaigns: Awaited<ReturnType<typeof getCampaigns>> }) {
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("All");
+  const search = query.trim().toLowerCase();
+  const matches = campaigns.filter((c) => c.name.toLowerCase().includes(search));
+  const visible = matches.filter((c) => filter === "All" || c.status === filter.toUpperCase());
+  const reset = () => {
+    setQuery("");
+    setFilter("All");
+  };
 
-    useEffect(() => {
-        const handleClickOutside = (event: MouseEvent) => {
-            if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-                setOpenMenuId(null);
-            }
-        };
-
-        document.addEventListener("mousedown", handleClickOutside);
-        return () => {
-            document.removeEventListener("mousedown", handleClickOutside);
-        };
-    }, []);
-
-    const handleRowClick = (id: string) => {
-        router.push(`/campaigns/${id}`);
-    };
-
-    const handleStatusToggle = async (e: React.MouseEvent, id: string, currentStatus: string) => {
-        e.stopPropagation();
-        try {
-            await toggleCampaignStatus(id, currentStatus);
-            router.refresh();
-        } catch (error) {
-            console.error("Failed to toggle status", error);
-            alert("Failed to update status");
-        }
-    };
-
-    const handleMenuToggle = (e: React.MouseEvent, id: string) => {
-        e.stopPropagation();
-        setOpenMenuId(openMenuId === id ? null : id);
-    };
-
-    const handleDelete = async (e: React.MouseEvent, id: string) => {
-        e.stopPropagation();
-        if (confirm("Are you sure you want to delete this campaign? This cannot be undone.")) {
-            try {
-                await deleteCampaign(id);
-                setOpenMenuId(null);
-                router.refresh();
-            } catch (error) {
-                alert("Failed to delete campaign");
-            }
-        }
-    };
-
-    return (
-        <div className="bg-white/5 border border-white/10 rounded-xl overflow-hidden shadow-sm min-h-[400px] backdrop-blur-sm">
-            <table className="w-full text-sm text-left">
-                <thead className="bg-white/5 text-white/50 font-medium border-b border-white/10">
-                    <tr>
-                        <th className="px-6 py-4">Name</th>
-                        <th className="px-6 py-4">Status</th>
-                        <th className="px-6 py-4">Progress</th>
-                        <th className="px-6 py-4">Stats</th>
-                        <th className="px-6 py-4 text-right">Actions</th>
-                    </tr>
-                </thead>
-                <tbody className="divide-y divide-white/5">
-                    {campaigns.length === 0 ? (
-                        <tr><td colSpan={5} className="text-center py-8 text-white/50">No campaigns found.</td></tr>
-                    ) : campaigns.map((campaign) => (
-                        <tr
-                            key={campaign.id}
-                            className="hover:bg-white/5 transition-colors cursor-pointer group"
-                            onClick={() => handleRowClick(campaign.id)}
-                        >
-                            <td className="px-6 py-4">
-                                <Link
-                                    href={`/campaigns/${campaign.id}`}
-                                    className="font-semibold text-white hover:text-blue-400 transition-colors block"
-                                    onClick={(e) => e.stopPropagation()}
-                                >
-                                    {campaign.name}
-                                </Link>
-                                <p className="text-xs text-white/40 mt-0.5">Created {campaign.created}</p>
-                            </td>
-                            <td className="px-6 py-4">
-                                <span className={cn("px-2.5 py-1 rounded-full text-xs font-medium border uppercase tracking-wider",
-                                    campaign.status === 'ACTIVE' ? 'bg-green-500/10 text-green-400 border-green-500/20' :
-                                        campaign.status === 'PAUSED' ? 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20' :
-                                            campaign.status === 'COMPLETED' ? 'bg-white/10 text-white/70 border-white/10' :
-                                                'bg-white/5 text-white/50 border-white/10'
-                                )}>
-                                    {campaign.status === 'ACTIVE' && <span className="w-1.5 h-1.5 rounded-full bg-green-400 inline-block mr-1.5 mb-0.5 animate-pulse"></span>}
-                                    {campaign.status}
-                                </span>
-                            </td>
-                            <td className="px-6 py-4">
-                                <div className="flex items-center gap-2 mb-1.5">
-                                    <span className="text-white/80 font-medium">{campaign.sent}</span>
-                                    <span className="text-white/40">/ {campaign.leads}</span>
-                                </div>
-                                <div className="w-24 h-1.5 bg-white/10 rounded-full overflow-hidden">
-                                    <div
-                                        className="h-full bg-blue-500 rounded-full shadow-[0_0_10px_rgba(59,130,246,0.5)]"
-                                        style={{ width: campaign.leads > 0 ? `${(campaign.sent / campaign.leads) * 100}%` : '0%' }}
-                                    ></div>
-                                </div>
-                            </td>
-                            <td className="px-6 py-4">
-                                <div className="flex gap-4">
-                                    <div>
-                                        <p className="text-[10px] text-white/40 uppercase font-bold tracking-wider">Open</p>
-                                        <p className="text-white/80 font-medium">{campaign.openRate}</p>
-                                    </div>
-                                    <div>
-                                        <p className="text-[10px] text-white/40 uppercase font-bold tracking-wider">Reply</p>
-                                        <p className="text-white/80 font-medium">{campaign.replyRate}</p>
-                                    </div>
-                                </div>
-                            </td>
-                            <td className="px-6 py-4 text-right relative">
-                                <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                                    <button
-                                        onClick={(e) => handleStatusToggle(e, campaign.id, campaign.status)}
-                                        className="p-2 text-white/40 hover:text-blue-400 hover:bg-blue-500/10 rounded-lg transition-colors"
-                                        title={campaign.status === 'ACTIVE' ? "Pause" : "Resume"}
-                                    >
-                                        {campaign.status === 'ACTIVE' ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                                    </button>
-                                    <button
-                                        onClick={(e) => handleMenuToggle(e, campaign.id)}
-                                        className={cn("p-2 text-white/40 hover:text-white hover:bg-white/10 rounded-lg transition-colors", openMenuId === campaign.id && "bg-white/10 text-white opacity-100")}
-                                    >
-                                        <MoreHorizontal className="w-4 h-4" />
-                                    </button>
-                                </div>
-                                {openMenuId === campaign.id && (
-                                    <div ref={menuRef} className="absolute right-8 top-12 z-10 w-36 bg-slate-900 rounded-lg shadow-xl border border-white/10 py-1 animate-in fade-in zoom-in-95 duration-100 origin-top-right backdrop-blur-sm">
-                                        <button
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                router.push(`/campaigns/${campaign.id}/edit`);
-                                                setOpenMenuId(null);
-                                            }}
-                                            className="w-full px-4 py-2 text-left text-sm text-white/70 hover:text-white hover:bg-white/5 flex items-center gap-2 transition-colors"
-                                        >
-                                            <Edit className="w-3.5 h-3.5" />
-                                            Edit
-                                        </button>
-                                        <button
-                                            onClick={(e) => handleDelete(e, campaign.id)}
-                                            className="w-full px-4 py-2 text-left text-sm text-red-400 hover:bg-red-500/10 flex items-center gap-2 transition-colors"
-                                        >
-                                            <Trash2 className="w-3.5 h-3.5" />
-                                            Delete
-                                        </button>
-                                    </div>
-                                )}
-                            </td>
-                        </tr>
-                    ))}
-                </tbody>
-            </table>
+  return (
+    <section className={cn("panel", styles.list)} aria-label="Campaign list">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[.07] p-4 sm:px-5">
+        <div className="hidden flex-wrap gap-1 sm:flex" role="group" aria-label="Filter by status">
+          {filters.map((label) => {
+            const count =
+              label === "All" ? matches.length : matches.filter((c) => c.status === label.toUpperCase()).length;
+            return (
+              <button
+                key={label}
+                aria-pressed={filter === label}
+                onClick={() => setFilter(label)}
+                className={cn(
+                  "rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors",
+                  filter === label
+                    ? "bg-violet-400/[.14] text-violet-200"
+                    : "muted hover:bg-white/5 hover:text-white",
+                )}
+              >
+                {label} <span className="ml-1 text-xs tabular-nums opacity-75">{count}</span>
+              </button>
+            );
+          })}
         </div>
-    );
+        <select
+          className="field w-[40%] sm:hidden"
+          aria-label="Filter by status"
+          value={filter}
+          onChange={(event) => setFilter(event.target.value)}
+        >
+          {filters.map((label) => (
+            <option key={label}>{label}</option>
+          ))}
+        </select>
+        <div className="relative min-w-0 flex-1 sm:max-w-60 sm:min-w-44">
+          <Search size={15} className="muted pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="search"
+            className="field w-full !pl-9"
+            placeholder="Search…"
+            aria-label="Search campaigns"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </div>
+      </div>
+      {!visible.length ? (
+        <div className="px-6 py-16 text-center">
+          <Send size={24} className="mx-auto mb-4 text-violet-300" />
+          <p role="status" className="font-semibold">
+            {campaigns.length ? "No matching campaigns" : "No campaigns yet"}
+          </p>
+          {campaigns.length ? (
+            <button className="btn mt-4" onClick={reset}>
+              Clear filters
+            </button>
+          ) : (
+            <p className="muted mt-2 text-sm">Create your first campaign to start planning a sequence.</p>
+          )}
+        </div>
+      ) : (
+        <table className={styles.table}>
+          <thead>
+            <tr>
+              <th scope="col">Campaign</th>
+              <th scope="col">Status</th>
+              <th scope="col">Leads reached</th>
+              <th scope="col">Sent</th>
+              <th scope="col">Open rate</th>
+              <th scope="col">Reply rate</th>
+              <th scope="col" className="text-right">
+                Actions
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {visible.map((c) => (
+              <tr key={c.id}>
+                <th scope="row">
+                  <Link
+                    className="flex items-center gap-3 font-medium hover:text-violet-300"
+                    href={"/campaigns/" + c.id}
+                  >
+                    <CampaignIcon name={c.name} />
+                    <span className="min-w-0">
+                      <span className="block break-words">{c.name}</span>
+                      <span className="muted mt-1 block text-xs font-normal">Created {c.created}</span>
+                    </span>
+                  </Link>
+                </th>
+                <td>
+                  <CampaignStatus status={c.status} />
+                </td>
+                <td data-label="Reached">
+                  <span>
+                    {c.reached.toLocaleString("en-US")}{" "}
+                    <span className="muted">/ {c.leads.toLocaleString("en-US")}</span>
+                  </span>
+                  <span className="mt-2 block h-1 w-full max-w-28 overflow-hidden rounded-full bg-white/10">
+                    <span
+                      className="block h-full rounded-full bg-violet-400"
+                      style={{ width: (c.leads ? Math.min(100, (c.reached / c.leads) * 100) : 0) + "%" }}
+                    />
+                  </span>
+                </td>
+                <td data-label="Sent">{c.sent.toLocaleString("en-US")}</td>
+                <td data-label="Open rate">{c.openRate}</td>
+                <td data-label="Reply rate">{c.replyRate}</td>
+                <td>
+                  <div className="flex justify-end gap-1.5">
+                    {c.status === "ACTIVE" ? (
+                      <CampaignAction campaign={c} compact />
+                    ) : (
+                      <Link
+                        className="btn icon"
+                        title="Review campaign"
+                        aria-label={"Review " + c.name}
+                        href={"/campaigns/" + c.id}
+                      >
+                        <ArrowUpRight size={16} />
+                      </Link>
+                    )}
+                    <Link
+                      className="btn icon"
+                      title="Edit campaign"
+                      aria-label={"Edit " + c.name}
+                      href={"/campaigns/" + c.id + "/edit"}
+                    >
+                      <Pencil size={15} />
+                    </Link>
+                    <CampaignAction campaign={c} compact remove />
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
 }
-

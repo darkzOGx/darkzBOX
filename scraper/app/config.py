@@ -1,21 +1,18 @@
-from pydantic_settings import BaseSettings
+from app.database import DatabaseSettings
 import os
 from typing import List, Optional
 
-class Settings(BaseSettings):
+class Settings(DatabaseSettings):
     # API
     RAPIDAPI_KEY: str
     RAPIDAPI_HOST: str = "rocketapi-for-instagram.p.rapidapi.com"
     
     # TikTok API
-    TIKTOK_RAPIDAPI_KEY: str = "99d1e03c5bmshfe977f695d2d77bp166c47jsn225f18231ffd"
+    TIKTOK_RAPIDAPI_KEY: str = ""
     TIKTOK_HOST: str = "tiktok-scraper7.p.rapidapi.com"
     
     # Redis
     REDIS_URL: str = "redis://localhost:6379/0"
-    
-    # Database
-    DATABASE_URL: str = "sqlite:///./influencers.db"
     
     # Scraper Settings
     HASHTAG_PAGES: int = 12
@@ -353,10 +350,5 @@ class Settings(BaseSettings):
     CELERY_BROKER_URL: str = "redis://localhost:6379/1"
     CELERY_RESULT_BACKEND: str = "redis://localhost:6379/2"
     
-    class Config:
-        env_file = ".env"
-        env_file_encoding = 'utf-8'
-        extra = "ignore" # Allow extra fields in .env
-
 # Singleton instance
 settings = Settings()

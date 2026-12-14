@@ -1,68 +1,103 @@
-version: '3.8'
+x-data: &data
+  DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/darkzbox?schema=public
+  DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?Set DATA_ENCRYPTION_KEY}
 
 services:
+  setup:
+    build:
+      context: .
+      target: setup
+    environment: *data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [darkzbox-network]
+
   app:
     build:
       context: .
-      dockerfile: Dockerfile
-    restart: always
+      target: runner
+    restart: unless-stopped
+    init: true
     environment:
-      - DATABASE_URL=postgresql://postgres:password@postgres:5432/darkzbox?schema=public
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - NODE_ENV=production
-      - NEXTAUTH_URL=https://${DOMAIN_NAME}
-      - NEXTAUTH_SECRET=${NEXTAUTH_SECRET}
-      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
-      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
+      <<: *data
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      ADMIN_USERNAME: ${ADMIN_USERNAME:?Set ADMIN_USERNAME}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      WORKERS_ENABLED: ${WORKERS_ENABLED:-false}
+      TRACKING_ENABLED: ${TRACKING_ENABLED:-false}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
+      FIRECRAWL_API_KEY: ${FIRECRAWL_API_KEY:-}
+      NEXTAUTH_URL: https://${DOMAIN_NAME:?Set DOMAIN_NAME}
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:?Set NEXTAUTH_SECRET}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
     depends_on:
-      - postgres
-      - redis
-    networks:
-      - darkzbox-network
+      setup:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 6s
+      retries: 5
+      start_period: 20s
+    networks: [darkzbox-network]
 
   postgres:
     image: postgres:15-alpine
-    restart: always
+    restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: password
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
       POSTGRES_DB: darkzbox
     volumes:
       - postgres_data_prod:/var/lib/postgresql/data
-    networks:
-      - darkzbox-network
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "darkzbox", "-h", "127.0.0.1"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+    networks: [darkzbox-network]
 
   redis:
     image: redis:7-alpine
-    restart: always
-    command: redis-server --appendonly yes
+    restart: unless-stopped
+    command: redis-server --appendonly yes --maxmemory-policy noeviction
     volumes:
       - redis_data_prod:/data
-    networks:
-      - darkzbox-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+    networks: [darkzbox-network]
 
   caddy:
     image: caddy:2-alpine
-    restart: always
+    restart: unless-stopped
     environment:
-      - DOMAIN_NAME=${DOMAIN_NAME}
+      DOMAIN_NAME: ${DOMAIN_NAME:?Set DOMAIN_NAME}
     ports:
       - "80:80"
       - "443:443"
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
-    networks:
-      - darkzbox-network
+    depends_on:
+      app:
+        condition: service_healthy
+    networks: [darkzbox-network]
 
 volumes:
   postgres_data_prod:
   redis_data_prod:
   caddy_data:
   caddy_config:
-
 
 networks:
   darkzbox-network:

@@ -1,9 +1,13 @@
 import { PrismaClient } from "@prisma/client";
+import { credentialMiddleware } from "./secrets";
 
-const globalForPrisma = global as unknown as { prisma: PrismaClient };
+const globalForPrisma = globalThis as typeof globalThis & { darkzboxPrisma?: PrismaClient };
 
-export const prisma = globalForPrisma.prisma || new PrismaClient();
+function createClient() {
+  const client = new PrismaClient({ errorFormat: "minimal" });
+  client.$use(credentialMiddleware);
+  return client;
+}
 
-if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
-
+export const prisma = (globalForPrisma.darkzboxPrisma ??= createClient());
 export default prisma;

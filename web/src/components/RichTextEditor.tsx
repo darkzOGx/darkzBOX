@@ -1,385 +1,350 @@
-'use client';
+"use client";
 
-import { useEditor, EditorContent } from '@tiptap/react';
-import StarterKit from '@tiptap/starter-kit';
-import Link from '@tiptap/extension-link';
-import Placeholder from '@tiptap/extension-placeholder';
-import TextAlign from '@tiptap/extension-text-align';
-import Underline from '@tiptap/extension-underline';
-import { TextStyle } from '@tiptap/extension-text-style';
-import { Color } from '@tiptap/extension-color';
-import { useState, useCallback, useEffect } from 'react';
+import { useEffect, useRef, useState } from "react";
+import { useEditor, EditorContent } from "@tiptap/react";
+import StarterKit from "@tiptap/starter-kit";
+import Placeholder from "@tiptap/extension-placeholder";
+import TextAlign from "@tiptap/extension-text-align";
+import { TextStyle } from "@tiptap/extension-text-style";
+import { Color } from "@tiptap/extension-color";
 import {
-    Bold, Italic, Underline as UnderlineIcon, Strikethrough,
-    Link as LinkIcon, List, ListOrdered, AlignLeft, AlignCenter,
-    AlignRight, Undo, Redo, Code, Variable, Indent, Outdent
-} from 'lucide-react';
-import { cn } from '@/lib/utils';
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  Bold,
+  Code,
+  Indent,
+  Italic,
+  Link2,
+  List,
+  ListOrdered,
+  Outdent,
+  Redo,
+  Strikethrough,
+  Underline,
+  Undo,
+  Variable,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
 
 interface RichTextEditorProps {
-    content: string;
-    onChange: (html: string) => void;
-    placeholder?: string;
-    className?: string;
-    minHeight?: string;
-    showVariables?: boolean;
-    variables?: { label: string; value: string }[];
+  content: string;
+  onChange: (html: string) => void;
+  placeholder?: string;
+  className?: string;
+  minHeight?: string;
+  showVariables?: boolean;
+  variables?: { label: string; value: string }[];
+  label?: string;
 }
 
 const DEFAULT_VARIABLES = [
-    { label: 'First Name', value: '{firstName}' },
-    { label: 'Last Name', value: '{lastName}' },
-    { label: 'Company Name', value: '{companyName}' },
-    { label: 'Email', value: '{email}' },
+  { label: "First name", value: "{firstName}" },
+  { label: "Last name", value: "{lastName}" },
+  { label: "Company", value: "{companyName}" },
+  { label: "Email", value: "{email}" },
 ];
 
+function Tool({
+  icon: Icon,
+  title,
+  onClick,
+  active,
+  disabled,
+}: {
+  icon: LucideIcon;
+  title: string;
+  onClick: () => void;
+  active?: boolean;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={title}
+      title={title}
+      aria-pressed={active}
+      onClick={onClick}
+      disabled={disabled}
+      className={cn(
+        "rounded-md p-2 text-zinc-400 hover:bg-white/5 hover:text-white disabled:opacity-30",
+        active && "bg-violet-400/15 text-violet-300",
+      )}
+    >
+      <Icon size={15} />
+    </button>
+  );
+}
+
 export function RichTextEditor({
-    content,
-    onChange,
-    placeholder = 'Start writing...',
-    className,
-    minHeight = '150px',
-    showVariables = true,
-    variables = DEFAULT_VARIABLES
+  content,
+  onChange,
+  placeholder = "Start writing…",
+  className,
+  minHeight = "150px",
+  showVariables = true,
+  variables = DEFAULT_VARIABLES,
+  label = "Message body",
 }: RichTextEditorProps) {
-    const [showLinkInput, setShowLinkInput] = useState(false);
-    const [linkUrl, setLinkUrl] = useState('');
-    const [showVariablesDropdown, setShowVariablesDropdown] = useState(false);
-    const [isHtmlMode, setIsHtmlMode] = useState(false);
-    const [htmlSource, setHtmlSource] = useState(content);
+  const [menu, setMenu] = useState<"link" | "variables" | null>(null);
+  const [url, setUrl] = useState("");
+  const [sourceMode, setSourceMode] = useState(false);
+  const source = useRef<HTMLTextAreaElement>(null);
 
-    const editor = useEditor({
-        immediatelyRender: false,
-        extensions: [
-            StarterKit.configure({
-                heading: {
-                    levels: [1, 2, 3],
-                },
-            }),
-            Link.configure({
-                openOnClick: false,
-                HTMLAttributes: {
-                    class: 'text-blue-600 underline cursor-pointer',
-                },
-            }),
-            Placeholder.configure({
-                placeholder,
-            }),
-            TextAlign.configure({
-                types: ['heading', 'paragraph'],
-            }),
-            Underline,
-            TextStyle,
-            Color,
-        ],
-        content,
-        editorProps: {
-            attributes: {
-                class: 'prose prose-sm max-w-none focus:outline-none',
-                style: `min-height: ${minHeight}`,
-            },
-        },
-        onUpdate: ({ editor }) => {
-            const html = editor.getHTML();
-            setHtmlSource(html);
-            onChange(html);
-        },
-    });
+  const editor = useEditor({
+    immediatelyRender: false,
+    shouldRerenderOnTransaction: true,
+    extensions: [
+      StarterKit.configure({ heading: { levels: [1, 2, 3] }, link: { openOnClick: false } }),
+      Placeholder.configure({ placeholder }),
+      TextAlign.configure({ types: ["heading", "paragraph"] }),
+      TextStyle,
+      Color,
+    ],
+    content,
+    editorProps: {
+      attributes: {
+        "aria-label": label,
+        role: "textbox",
+        "aria-multiline": "true",
+        style: "min-height: " + minHeight,
+        class: "focus:outline-none",
+      },
+    },
+    onUpdate: ({ editor }) => onChange(editor.getHTML()),
+  });
 
-    // Update editor content when prop changes
-    useEffect(() => {
-        if (editor && content !== editor.getHTML()) {
-            editor.commands.setContent(content);
-            setHtmlSource(content);
-        }
-    }, [content, editor]);
-
-    // Sync HTML source changes back to editor when switching modes
-    const handleModeToggle = useCallback(() => {
-        if (isHtmlMode && editor) {
-            // Switching from HTML to visual - update editor with HTML source
-            editor.commands.setContent(htmlSource);
-            onChange(htmlSource);
-        }
-        setIsHtmlMode(!isHtmlMode);
-    }, [isHtmlMode, htmlSource, editor, onChange]);
-
-    const handleHtmlSourceChange = useCallback((value: string) => {
-        setHtmlSource(value);
-        onChange(value);
-    }, [onChange]);
-
-    const setLink = useCallback(() => {
-        if (!editor) return;
-
-        if (linkUrl === '') {
-            editor.chain().focus().extendMarkRange('link').unsetLink().run();
-            setShowLinkInput(false);
-            return;
-        }
-
-        const url = linkUrl.startsWith('http') ? linkUrl : `https://${linkUrl}`;
-        editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run();
-        setShowLinkInput(false);
-        setLinkUrl('');
-    }, [editor, linkUrl]);
-
-    const insertVariable = useCallback((variable: string) => {
-        if (isHtmlMode) {
-            // Insert at cursor position in textarea
-            const textarea = document.querySelector('textarea[data-html-source]') as HTMLTextAreaElement;
-            if (textarea) {
-                const start = textarea.selectionStart;
-                const end = textarea.selectionEnd;
-                const newValue = htmlSource.substring(0, start) + variable + htmlSource.substring(end);
-                setHtmlSource(newValue);
-                onChange(newValue);
-                // Restore cursor position after variable
-                setTimeout(() => {
-                    textarea.selectionStart = textarea.selectionEnd = start + variable.length;
-                    textarea.focus();
-                }, 0);
-            }
-        } else if (editor) {
-            editor.chain().focus().insertContent(variable).run();
-        }
-        setShowVariablesDropdown(false);
-    }, [editor, isHtmlMode, htmlSource, onChange]);
-
-    if (!editor) {
-        return null;
+  // Keep the raw source intact through incomplete tags and cursor edits.
+  useEffect(() => {
+    if (!sourceMode && editor && content !== editor.getHTML()) {
+      editor.commands.setContent(content, { emitUpdate: false });
     }
+  }, [content, editor, sourceMode]);
 
-    const ToolbarButton = ({ onClick, active, disabled, children, title }: {
-        onClick: () => void;
-        active?: boolean;
-        disabled?: boolean;
-        children: React.ReactNode;
-        title?: string;
-    }) => (
-        <button
-            type="button"
-            onClick={onClick}
-            disabled={disabled}
-            title={title}
-            className={cn(
-                "p-1.5 rounded hover:bg-white/10 transition-colors text-white/70",
-                active && "bg-white/20 text-blue-400",
-                disabled && "opacity-30 cursor-not-allowed hover:bg-transparent"
-            )}
-        >
-            {children}
-        </button>
-    );
+  if (!editor) return <div className="rounded-lg bg-black/20" style={{ minHeight }} />;
 
-    return (
-        <div className={cn("border border-white/10 rounded-lg overflow-hidden bg-black/20 backdrop-blur-sm", className)}>
-            {/* Toolbar */}
-            <div className="flex flex-wrap items-center gap-0.5 p-2 border-b border-white/10 bg-white/5">
-                {/* Text formatting */}
-                <div className="flex items-center gap-0.5 pr-2 border-r border-white/10">
-                    <ToolbarButton
-                        onClick={() => editor.chain().focus().toggleBold().run()}
-                        active={editor.isActive('bold')}
-                        disabled={isHtmlMode}
-                        title="Bold"
-                    >
-                        <Bold className="w-4 h-4" />
-                    </ToolbarButton>
-                    <ToolbarButton
-                        onClick={() => editor.chain().focus().toggleItalic().run()}
-                        active={editor.isActive('italic')}
-                        disabled={isHtmlMode}
-                        title="Italic"
-                    >
-                        <Italic className="w-4 h-4" />
-                    </ToolbarButton>
-                    <ToolbarButton
-                        onClick={() => editor.chain().focus().toggleUnderline().run()}
-                        active={editor.isActive('underline')}
-                        disabled={isHtmlMode}
-                        title="Underline"
-                    >
-                        <UnderlineIcon className="w-4 h-4" />
-                    </ToolbarButton>
-                    <ToolbarButton
-                        onClick={() => editor.chain().focus().toggleStrike().run()}
-                        active={editor.isActive('strike')}
-                        disabled={isHtmlMode}
-                        title="Strikethrough"
-                    >
-                        <Strikethrough className="w-4 h-4" />
-                    </ToolbarButton>
-                </div>
+  function insertVariable(value: string) {
+    const input = source.current;
+    if (input) {
+      const start = input.selectionStart;
+      onChange(content.slice(0, start) + value + content.slice(input.selectionEnd));
+      requestAnimationFrame(() => {
+        input.focus();
+        input.setSelectionRange(start + value.length, start + value.length);
+      });
+    } else {
+      editor?.chain().focus().insertContent(value).run();
+    }
+    setMenu(null);
+  }
 
-                {/* Lists & Indentation */}
-                <div className="flex items-center gap-0.5 px-2 border-r border-white/10">
-                    <ToolbarButton
-                        onClick={() => editor.chain().focus().toggleBulletList().run()}
-                        active={editor.isActive('bulletList')}
-                        disabled={isHtmlMode}
-                        title="Bullet List"
-                    >
-                        <List className="w-4 h-4" />
-                    </ToolbarButton>
-                    <ToolbarButton
-                        onClick={() => editor.chain().focus().toggleOrderedList().run()}
-                        active={editor.isActive('orderedList')}
-                        disabled={isHtmlMode}
-                        title="Numbered List"
-                    >
-                        <ListOrdered className="w-4 h-4" />
-                    </ToolbarButton>
-                    <ToolbarButton
-                        onClick={() => editor.chain().focus().sinkListItem('listItem').run()}
-                        disabled={isHtmlMode || !editor.can().sinkListItem('listItem')}
-                        title="Increase Indent"
-                    >
-                        <Indent className="w-4 h-4" />
-                    </ToolbarButton>
-                    <ToolbarButton
-                        onClick={() => editor.chain().focus().liftListItem('listItem').run()}
-                        disabled={isHtmlMode || !editor.can().liftListItem('listItem')}
-                        title="Decrease Indent"
-                    >
-                        <Outdent className="w-4 h-4" />
-                    </ToolbarButton>
-                </div>
+  function insertLink() {
+    if (!editor || !url.trim()) return;
+    const href = /^(https?:\/\/|mailto:)/i.test(url.trim()) ? url.trim() : "https://" + url.trim();
+    const chain = editor.chain().focus();
+    if (editor.state.selection.empty) {
+      chain.insertContent({ type: "text", text: href, marks: [{ type: "link", attrs: { href } }] }).run();
+    } else {
+      chain.setLink({ href }).run();
+    }
+    setUrl("");
+    setMenu(null);
+  }
 
-                {/* Alignment */}
-                <div className="flex items-center gap-0.5 px-2 border-r border-white/10">
-                    <ToolbarButton
-                        onClick={() => editor.chain().focus().setTextAlign('left').run()}
-                        active={editor.isActive({ textAlign: 'left' })}
-                        disabled={isHtmlMode}
-                        title="Align Left"
-                    >
-                        <AlignLeft className="w-4 h-4" />
-                    </ToolbarButton>
-                    <ToolbarButton
-                        onClick={() => editor.chain().focus().setTextAlign('center').run()}
-                        active={editor.isActive({ textAlign: 'center' })}
-                        disabled={isHtmlMode}
-                        title="Align Center"
-                    >
-                        <AlignCenter className="w-4 h-4" />
-                    </ToolbarButton>
-                    <ToolbarButton
-                        onClick={() => editor.chain().focus().setTextAlign('right').run()}
-                        active={editor.isActive({ textAlign: 'right' })}
-                        disabled={isHtmlMode}
-                        title="Align Right"
-                    >
-                        <AlignRight className="w-4 h-4" />
-                    </ToolbarButton>
-                </div>
-
-                {/* Link */}
-                <div className="flex items-center gap-0.5 px-2 border-r border-white/10 relative">
-                    <ToolbarButton
-                        onClick={() => {
-                            if (editor.isActive('link')) {
-                                editor.chain().focus().unsetLink().run();
-                            } else {
-                                setShowLinkInput(!showLinkInput);
-                            }
-                        }}
-                        active={editor.isActive('link')}
-                        disabled={isHtmlMode}
-                        title="Add Link"
-                    >
-                        <LinkIcon className="w-4 h-4" />
-                    </ToolbarButton>
-                    {showLinkInput && !isHtmlMode && (
-                        <div className="absolute top-full left-0 mt-1 z-10 bg-slate-900 border border-white/10 rounded-lg shadow-xl p-2 flex gap-2">
-                            <input
-                                type="text"
-                                placeholder="https://..."
-                                value={linkUrl}
-                                onChange={(e) => setLinkUrl(e.target.value)}
-                                onKeyDown={(e) => e.key === 'Enter' && setLink()}
-                                className="px-2 py-1 text-sm bg-black/40 border border-white/10 rounded outline-none focus:border-blue-500 w-48 text-white"
-                                autoFocus
-                            />
-                            <button
-                                onClick={setLink}
-                                className="px-3 py-1 bg-blue-600 text-white text-sm rounded hover:bg-blue-700 transition-colors"
-                            >
-                                Add
-                            </button>
-                        </div>
-                    )}
-                </div>
-
-                {/* Variables */}
-                {showVariables && variables.length > 0 && (
-                    <div className="flex items-center gap-0.5 px-2 border-r border-white/10 relative">
-                        <ToolbarButton
-                            onClick={() => setShowVariablesDropdown(!showVariablesDropdown)}
-                            title="Insert Variable"
-                        >
-                            <Variable className="w-4 h-4" />
-                        </ToolbarButton>
-                        {showVariablesDropdown && (
-                            <div className="absolute top-full left-0 mt-1 z-10 bg-slate-900 border border-white/10 rounded-lg shadow-xl py-1 min-w-[160px]">
-                                {variables.map((opt) => (
-                                    <button
-                                        key={opt.value}
-                                        onClick={() => insertVariable(opt.value)}
-                                        className="w-full px-3 py-1.5 text-left text-sm hover:bg-white/10 flex justify-between items-center text-white/80"
-                                    >
-                                        <span>{opt.label}</span>
-                                        <code className="text-xs text-white/40">{opt.value}</code>
-                                    </button>
-                                ))}
-                            </div>
-                        )}
-                    </div>
-                )}
-
-                {/* HTML Toggle & Undo/Redo */}
-                <div className="flex items-center gap-0.5 pl-2 ml-auto">
-                    <ToolbarButton
-                        onClick={handleModeToggle}
-                        active={isHtmlMode}
-                        title={isHtmlMode ? "Switch to Visual Editor" : "Switch to HTML Source"}
-                    >
-                        <Code className="w-4 h-4" />
-                    </ToolbarButton>
-                    <div className="w-px h-4 bg-white/10 mx-1" />
-                    <ToolbarButton
-                        onClick={() => editor.chain().focus().undo().run()}
-                        disabled={isHtmlMode}
-                        title="Undo"
-                    >
-                        <Undo className="w-4 h-4" />
-                    </ToolbarButton>
-                    <ToolbarButton
-                        onClick={() => editor.chain().focus().redo().run()}
-                        disabled={isHtmlMode}
-                        title="Redo"
-                    >
-                        <Redo className="w-4 h-4" />
-                    </ToolbarButton>
-                </div>
+  return (
+    <div
+      className={cn(
+        "min-w-0 rounded-[10px] border border-white/10 bg-black/20 text-sm focus-within:border-violet-400/70",
+        className,
+      )}
+      onKeyDown={(event) => {
+        if (menu && event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          setMenu(null);
+        }
+      }}
+    >
+      <div className="flex flex-wrap items-center gap-x-1 rounded-t-[9px] border-b border-white/10 bg-white/[.035] p-1.5">
+        {!sourceMode && (
+          <>
+            <div className="flex">
+              <Tool
+                icon={Bold}
+                title="Bold"
+                active={editor.isActive("bold")}
+                onClick={() => editor.chain().focus().toggleBold().run()}
+              />
+              <Tool
+                icon={Italic}
+                title="Italic"
+                active={editor.isActive("italic")}
+                onClick={() => editor.chain().focus().toggleItalic().run()}
+              />
+              <Tool
+                icon={Underline}
+                title="Underline"
+                active={editor.isActive("underline")}
+                onClick={() => editor.chain().focus().toggleUnderline().run()}
+              />
+              <Tool
+                icon={Strikethrough}
+                title="Strikethrough"
+                active={editor.isActive("strike")}
+                onClick={() => editor.chain().focus().toggleStrike().run()}
+              />
             </div>
-
-            {/* Editor Content or HTML Source */}
-            {isHtmlMode ? (
-                <textarea
-                    data-html-source
-                    value={htmlSource}
-                    onChange={(e) => handleHtmlSourceChange(e.target.value)}
-                    placeholder={placeholder}
-                    className="w-full p-4 font-mono text-sm bg-black/40 text-green-400 focus:outline-none resize-none"
-                    style={{ minHeight }}
-                />
-            ) : (
-                <EditorContent
-                    editor={editor}
-                    className="p-4 text-white/90 [&_.ProseMirror]:prose-invert [&_.ProseMirror_p]:text-white/80 [&_.ProseMirror_h1]:text-white [&_.ProseMirror_h2]:text-white [&_.ProseMirror_h3]:text-white [&_.ProseMirror_a]:text-blue-400"
-                />
-            )}
+            <div className="flex">
+              <Tool
+                icon={List}
+                title="Bullet list"
+                active={editor.isActive("bulletList")}
+                onClick={() => editor.chain().focus().toggleBulletList().run()}
+              />
+              <Tool
+                icon={ListOrdered}
+                title="Numbered list"
+                active={editor.isActive("orderedList")}
+                onClick={() => editor.chain().focus().toggleOrderedList().run()}
+              />
+              <Tool
+                icon={Outdent}
+                title="Decrease indent"
+                disabled={!editor.can().liftListItem("listItem")}
+                onClick={() => editor.chain().focus().liftListItem("listItem").run()}
+              />
+              <Tool
+                icon={Indent}
+                title="Increase indent"
+                disabled={!editor.can().sinkListItem("listItem")}
+                onClick={() => editor.chain().focus().sinkListItem("listItem").run()}
+              />
+            </div>
+            <div className="flex">
+              <Tool
+                icon={AlignLeft}
+                title="Align left"
+                active={editor.isActive({ textAlign: "left" })}
+                onClick={() => editor.chain().focus().setTextAlign("left").run()}
+              />
+              <Tool
+                icon={AlignCenter}
+                title="Center"
+                active={editor.isActive({ textAlign: "center" })}
+                onClick={() => editor.chain().focus().setTextAlign("center").run()}
+              />
+              <Tool
+                icon={AlignRight}
+                title="Align right"
+                active={editor.isActive({ textAlign: "right" })}
+                onClick={() => editor.chain().focus().setTextAlign("right").run()}
+              />
+            </div>
+            <Tool
+              icon={Link2}
+              title={editor.isActive("link") ? "Remove link" : "Add link"}
+              active={menu === "link" || editor.isActive("link")}
+              onClick={() => {
+                if (editor.isActive("link")) {
+                  editor.chain().focus().extendMarkRange("link").unsetLink().run();
+                  setMenu(null);
+                } else setMenu(menu === "link" ? null : "link");
+              }}
+            />
+          </>
+        )}
+        {showVariables && variables.length > 0 && (
+          <Tool
+            icon={Variable}
+            title="Insert variable"
+            active={menu === "variables"}
+            onClick={() => setMenu(menu === "variables" ? null : "variables")}
+          />
+        )}
+        <div className="ml-auto flex">
+          <Tool
+            icon={Code}
+            title={sourceMode ? "Switch to visual editor" : "Switch to HTML source"}
+            active={sourceMode}
+            onClick={() => {
+              setMenu(null);
+              setSourceMode(!sourceMode);
+            }}
+          />
+          {!sourceMode && (
+            <>
+              <Tool
+                icon={Undo}
+                title="Undo"
+                onClick={() => editor.chain().focus().undo().run()}
+                disabled={!editor.can().undo()}
+              />
+              <Tool
+                icon={Redo}
+                title="Redo"
+                onClick={() => editor.chain().focus().redo().run()}
+                disabled={!editor.can().redo()}
+              />
+            </>
+          )}
         </div>
-    );
+      </div>
+      {menu === "link" && (
+        <div className="flex items-center gap-2 border-b border-white/10 p-2">
+          <input
+            aria-label="Link URL"
+            autoFocus
+            className="field min-w-0 flex-1"
+            value={url}
+            placeholder="https://example.com"
+            onChange={(event) => setUrl(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                insertLink();
+              }
+            }}
+          />
+          <button type="button" className="btn" onClick={insertLink} disabled={!url.trim()}>
+            Add
+          </button>
+          <Tool icon={X} title="Close" onClick={() => setMenu(null)} />
+        </div>
+      )}
+      {menu === "variables" && (
+        <div className="flex flex-wrap gap-1.5 border-b border-white/10 p-2">
+          {variables.map((item) => (
+            <button
+              key={item.value}
+              type="button"
+              title={item.value}
+              className="rounded-md bg-violet-400/10 px-2.5 py-1.5 text-xs font-medium text-violet-300 hover:bg-violet-400/20"
+              onClick={() => insertVariable(item.value)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {sourceMode ? (
+        <textarea
+          ref={source}
+          data-html-source
+          aria-label={label + " HTML source"}
+          value={content}
+          onChange={(event) => onChange(event.target.value)}
+          placeholder={placeholder}
+          className="block w-full resize-y bg-transparent p-3.5 font-mono text-sm text-emerald-300 focus:outline-none"
+          style={{ minHeight }}
+        />
+      ) : (
+        <EditorContent
+          editor={editor}
+          className="p-3.5 leading-relaxed text-zinc-200 [overflow-wrap:anywhere] [&_a]:text-violet-300 [&_a]:underline [&_ol]:list-decimal [&_ul]:list-disc [&_ol]:pl-6 [&_ul]:pl-6 [&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:float-left [&_p.is-editor-empty:first-child]:before:h-0 [&_p.is-editor-empty:first-child]:before:text-zinc-500 [&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)]"
+        />
+      )}
+    </div>
+  );
 }

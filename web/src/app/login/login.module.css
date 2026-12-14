@@ -1,0 +1,20 @@
+.login {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 22px;
+  background:
+    radial-gradient(ellipse at 50% 15%, #3a225d55, transparent 65%),
+    repeating-linear-gradient(30deg, #ffffff03 0 1px, transparent 1px 60px),
+    repeating-linear-gradient(-30deg, #ffffff03 0 1px, transparent 1px 60px);
+}
+.login > div {
+  width: min(410px, 100%);
+}
+.login > div > span {
+  justify-content: center;
+}
+.login form input,
+.login form > button {
+  min-height: 44px;
+}

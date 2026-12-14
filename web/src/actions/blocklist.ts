@@ -1,157 +1,47 @@
-'use server';
+"use server";
 
-import { prisma } from '@/lib/prisma';
+import { prisma } from "@/lib/prisma";
+import { contactSearch } from "@/app/leads/query";
+import { validEmail, type LeadEntry } from "@/components/lead-csv";
 
-export async function getBlockedEmails(page = 1, limit = 50, search = '') {
-    const workspace = await prisma.workspace.findFirst();
-    if (!workspace) return { blockedEmails: [], total: 0, totalPages: 0 };
-
-    const skip = (page - 1) * limit;
-
-    const where: any = {
-        workspaceId: workspace.id,
-    };
-
-    if (search) {
-        where.OR = [
-            { email: { contains: search, mode: 'insensitive' } },
-            { firstName: { contains: search, mode: 'insensitive' } },
-            { lastName: { contains: search, mode: 'insensitive' } },
-        ];
-    }
-
-    const [blockedEmails, total] = await Promise.all([
-        prisma.blockedEmail.findMany({
-            where,
-            take: limit,
-            skip,
-            orderBy: { createdAt: 'desc' }
-        }),
-        prisma.blockedEmail.count({ where })
-    ]);
-
-    return {
-        blockedEmails,
-        total,
-        totalPages: Math.ceil(total / limit)
-    };
+export async function getBlockedEmails(page = 1, limit = 50, search = "") {
+  const workspace = await prisma.workspace.findFirst({ select: { id: true } });
+  if (!workspace) return { blockedEmails: [], total: 0, totalPages: 0, page: 1 };
+  const { term, fields } = contactSearch(search);
+  const where = {
+    workspaceId: workspace.id,
+    OR: search.trim() ? [...fields, { reason: term }] : undefined,
+  };
+  const total = await prisma.blockedEmail.count({ where });
+  const totalPages = Math.ceil(total / limit);
+  const current = Math.min(Math.max(1, page), totalPages || 1);
+  const blockedEmails = await prisma.blockedEmail.findMany({
+    where,
+    take: limit,
+    skip: (current - 1) * limit,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  });
+  return { blockedEmails, total, totalPages, page: current };
 }
 
-export async function addToBlocklist(data: {
-    email: string;
-    firstName?: string;
-    lastName?: string;
-    reason?: string;
-}) {
-    const workspace = await prisma.workspace.findFirst();
-    if (!workspace) throw new Error("No workspace found");
-
-    // Normalize email
-    const normalizedEmail = data.email.toLowerCase().trim();
-
-    // Check if already blocked
-    const existing = await prisma.blockedEmail.findUnique({
-        where: {
-            workspaceId_email: {
-                workspaceId: workspace.id,
-                email: normalizedEmail
-            }
-        }
-    });
-
-    if (existing) {
-        return { success: false, error: 'Email already blocked' };
-    }
-
-    await prisma.blockedEmail.create({
-        data: {
-            workspaceId: workspace.id,
-            email: normalizedEmail,
-            firstName: data.firstName,
-            lastName: data.lastName,
-            reason: data.reason
-        }
-    });
-
-    return { success: true };
-}
-
-export async function addBulkToBlocklist(entries: {
-    email: string;
-    firstName?: string;
-    lastName?: string;
-}[]) {
-    const workspace = await prisma.workspace.findFirst();
-    if (!workspace) throw new Error("No workspace found");
-
-    let added = 0;
-    let skipped = 0;
-
-    for (const entry of entries) {
-        const normalizedEmail = entry.email.toLowerCase().trim();
-
-        if (!normalizedEmail || !normalizedEmail.includes('@')) {
-            skipped++;
-            continue;
-        }
-
-        try {
-            await prisma.blockedEmail.create({
-                data: {
-                    workspaceId: workspace.id,
-                    email: normalizedEmail,
-                    firstName: entry.firstName,
-                    lastName: entry.lastName
-                }
-            });
-            added++;
-        } catch (error: any) {
-            // Skip duplicates
-            if (error.code === 'P2002') {
-                skipped++;
-            } else {
-                throw error;
-            }
-        }
-    }
-
-    return { success: true, added, skipped };
+export async function addBulkToBlocklist(entries: LeadEntry[], reason?: string) {
+  const workspace = await prisma.workspace.findFirst({ select: { id: true } });
+  if (!workspace) return { error: "Set up a workspace before blocking addresses." };
+  const data = entries
+    .map((entry) => ({
+      workspaceId: workspace.id,
+      email: entry.email.trim().toLowerCase(),
+      firstName: entry.firstName?.trim() || null,
+      lastName: entry.lastName?.trim() || null,
+      reason: reason?.trim() || null,
+    }))
+    .filter((entry) => validEmail(entry.email));
+  const { count } = await prisma.blockedEmail.createMany({ data, skipDuplicates: true });
+  if (!count) return { error: "All addresses are already blocked or invalid." };
+  return { added: count, skipped: entries.length - count };
 }
 
 export async function removeFromBlocklist(id: string) {
-    await prisma.blockedEmail.delete({
-        where: { id }
-    });
-
-    return { success: true };
-}
-
-export async function isEmailBlocked(email: string): Promise<boolean> {
-    const workspace = await prisma.workspace.findFirst();
-    if (!workspace) return false;
-
-    const normalizedEmail = email.toLowerCase().trim();
-
-    const blocked = await prisma.blockedEmail.findUnique({
-        where: {
-            workspaceId_email: {
-                workspaceId: workspace.id,
-                email: normalizedEmail
-            }
-        }
-    });
-
-    return !!blocked;
-}
-
-export async function getBlockedEmailsSet(): Promise<Set<string>> {
-    const workspace = await prisma.workspace.findFirst();
-    if (!workspace) return new Set();
-
-    const blockedEmails = await prisma.blockedEmail.findMany({
-        where: { workspaceId: workspace.id },
-        select: { email: true }
-    });
-
-    return new Set(blockedEmails.map(b => b.email.toLowerCase()));
+  const workspace = await prisma.workspace.findFirstOrThrow({ select: { id: true } });
+  await prisma.blockedEmail.delete({ where: { id, workspaceId: workspace.id } });
 }

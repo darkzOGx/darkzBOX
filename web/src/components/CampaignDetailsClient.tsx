@@ -1,239 +1,287 @@
-'use client';
+"use client";
 
-import { ArrowLeft, Clock, Mail, MoreHorizontal, Pause, Play, Users, FlaskConical, TrendingUp } from "lucide-react";
-import Link from "next/link";
-import { cn } from "@/lib/utils";
 import { useState } from "react";
-import { AddLeadModal } from "@/components/AddLeadModal";
+import Link from "next/link";
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  CalendarDays,
+  CheckCircle2,
+  ChevronDown,
+  CircleAlert,
+  Clock3,
+  FlaskConical,
+  MailOpen,
+  Pencil,
+  Reply,
+  Send,
+  UserPlus,
+  Users,
+} from "lucide-react";
+import { CampaignAction, CampaignStatus } from "@/components/CampaignControls";
 import { LeadSelectionModal } from "@/components/LeadSelectionModal";
-import { toggleCampaignStatus } from "@/actions";
-import { useRouter } from "next/navigation";
+import {
+  messageText,
+  scheduleError,
+  scheduleLabel,
+  sequenceError,
+  type Schedule,
+  type SequenceStep,
+  type Variant,
+  type summarizeCampaign,
+} from "@/app/campaigns/model";
 
-interface VariantStats {
-    [key: string]: {
-        name: string;
-        sent: number;
-        opened: number;
-        replied: number;
-    };
-}
+type Stats = ReturnType<typeof summarizeCampaign>;
+type Campaign = {
+  id: string;
+  name: string;
+  status: string;
+  created: string;
+  schedule: Schedule | null;
+  accounts: number;
+  leads: number;
+  remaining: number;
+  held: string[];
+  pauseReason: string | null;
+  stats: Stats;
+  steps: (Omit<SequenceStep, "variants"> & {
+    id: string;
+    variants: (Variant & { id: string; stats: Stats })[];
+  })[];
+};
+const format = (n: number) => n.toLocaleString("en-US");
 
-interface CampaignDetailsClientProps {
-    campaign: any;
-    sent: number;
-    opened: number;
-    replied: number;
-    variantStats?: VariantStats;
-}
+export function CampaignDetailsClient({ campaign: c }: { campaign: Campaign }) {
+  const [moving, setMoving] = useState(false);
+  const editUrl = "/campaigns/" + c.id + "/edit";
+  const leadsUrl = "/leads?campaign=" + c.id;
+  const active = c.status === "ACTIVE";
+  const validTime = c.schedule && !scheduleError(c.schedule);
+  const issue = sequenceError(c.steps);
+  const review = [
+    { done: !issue, label: issue || "All messages complete", href: editUrl },
+    {
+      done: !!validTime,
+      label: validTime ? "Sending window set" : "Set a window and time zone",
+      href: editUrl,
+    },
+    {
+      done: c.accounts > 0,
+      label: c.accounts ? "Sending account connected" : "Connect a sending account",
+      href: "/settings",
+    },
+    {
+      done: c.remaining > 0,
+      label: c.remaining ? format(c.remaining) + " with steps remaining" : "Add leads to continue",
+      href: leadsUrl,
+    },
+  ];
+  const metrics = [
+    {
+      title: "Leads",
+      value: format(c.leads),
+      info: format(c.stats.reached) + " reached",
+      icon: Users,
+      color: "text-violet-300",
+    },
+    {
+      title: "Emails sent",
+      value: format(c.stats.sent),
+      info: "Across all steps",
+      icon: Send,
+      color: "text-sky-300",
+    },
+    {
+      title: "Open rate",
+      value: c.stats.openRate,
+      info: format(c.stats.opened) + " opened",
+      icon: MailOpen,
+      color: "text-amber-300",
+    },
+    {
+      title: "Reply rate",
+      value: c.stats.replyRate,
+      info: format(c.stats.replied) + " replied",
+      icon: Reply,
+      color: "text-emerald-300",
+    },
+  ];
 
-export function CampaignDetailsClient({ campaign, sent, opened, replied, variantStats = {} }: CampaignDetailsClientProps) {
-    const [isAddLeadOpen, setIsAddLeadOpen] = useState(false);
-    const [isLeadSelectionOpen, setIsLeadSelectionOpen] = useState(false);
-
-    // Check if any step has A/B testing enabled
-    const hasABTests = campaign.steps.some((step: any) => step.variants && step.variants.length > 0);
-    const router = useRouter();
-
-    const handleStatusToggle = async () => {
-        try {
-            await toggleCampaignStatus(campaign.id, campaign.status);
-            router.refresh();
-        } catch (error) {
-            console.error("Failed to toggle status", error);
-            alert("Failed to update status");
-        }
-    };
-
-    return (
-        <div className="p-8 max-w-7xl mx-auto space-y-8">
-            {/* Header */}
-            <div className="flex items-center gap-4">
-                <Link href="/campaigns" className="p-2 hover:bg-slate-100 rounded-full text-slate-500 transition-colors">
-                    <ArrowLeft className="w-5 h-5" />
-                </Link>
-                <div>
-                    <h1 className="text-2xl font-bold text-slate-900">{campaign.name}</h1>
-                    <div className="flex items-center gap-2 mt-1">
-                        <span className={cn("px-2 py-0.5 text-xs font-bold rounded-full uppercase",
-                            campaign.status === 'ACTIVE' ? "bg-green-100 text-green-700" : "bg-slate-100 text-slate-600")}>
-                            {campaign.status}
-                        </span>
-                        <span className="text-sm text-slate-500">• Created {new Date(campaign.createdAt).toLocaleDateString()}</span>
-                    </div>
-                </div>
-                <div className="ml-auto flex gap-2">
-                    <Link 
-                        href={`/campaigns/${campaign.id}/edit`}
-                        className="bg-white border border-slate-200 text-slate-700 px-4 py-2 rounded-lg text-sm font-medium hover:bg-slate-50 transition-colors shadow-sm flex items-center justify-center"
-                    >
-                        Edit Sequence
-                    </Link>
-                    <button 
-                        onClick={() => setIsLeadSelectionOpen(true)}
-                        className="bg-white border border-slate-200 text-slate-700 px-4 py-2 rounded-lg text-sm font-medium hover:bg-slate-50 transition-colors shadow-sm"
-                    >
-                        Add Leads
-                    </button>
-                    <button 
-                        onClick={handleStatusToggle}
-                        className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors shadow-sm flex items-center gap-2"
-                    >
-                        {campaign.status === 'ACTIVE' ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                        {campaign.status === 'ACTIVE' ? 'Pause Campaign' : 'Resume Campaign'}
-                    </button>
-                </div>
-            </div>
-
-            {/* ... Stats and Steps ... */}
-            <div className="grid grid-cols-4 gap-4">
-                <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                    <div className="flex items-center gap-2 text-slate-500 mb-2">
-                        <Users className="w-4 h-4" />
-                        <span className="text-xs font-semibold uppercase tracking-wider">Total Leads</span>
-                    </div>
-                    <p className="text-2xl font-bold text-slate-900">{campaign._count.leads}</p>
-                </div>
-                <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                    <div className="flex items-center gap-2 text-slate-500 mb-2">
-                        <Mail className="w-4 h-4" />
-                        <span className="text-xs font-semibold uppercase tracking-wider">Sent</span>
-                    </div>
-                    <p className="text-2xl font-bold text-slate-900">{sent}</p>
-                </div>
-                <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                    <div className="flex items-center gap-2 text-slate-500 mb-2">
-                        <Mail className="w-4 h-4" />
-                        <span className="text-xs font-semibold uppercase tracking-wider">Open Rate</span>
-                    </div>
-                    <p className="text-2xl font-bold text-green-600">{sent > 0 ? ((opened / sent) * 100).toFixed(1) : 0}%</p>
-                </div>
-                <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                    <div className="flex items-center gap-2 text-slate-500 mb-2">
-                        <Mail className="w-4 h-4" />
-                        <span className="text-xs font-semibold uppercase tracking-wider">Reply Rate</span>
-                    </div>
-                    <p className="text-2xl font-bold text-blue-600">{sent > 0 ? ((replied / sent) * 100).toFixed(1) : 0}%</p>
-                </div>
-            </div>
-
-            {/* Steps Visualizer */}
-            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
-                <div className="p-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
-                    <h3 className="font-semibold text-slate-900">Sequence Steps</h3>
-                    {hasABTests && (
-                        <span className="flex items-center gap-1.5 text-xs font-medium text-purple-700 bg-purple-100 px-2 py-1 rounded-full">
-                            <FlaskConical className="w-3 h-3" />
-                            A/B Testing Active
-                        </span>
-                    )}
-                </div>
-                <div className="divide-y divide-slate-100">
-                    {campaign.steps.map((step: any, idx: number) => (
-                        <div key={step.id} className="p-6 flex gap-6 hover:bg-slate-50/50 transition-colors">
-                            <div className="flex-shrink-0 flex flex-col items-center">
-                                <div className="h-8 w-8 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-xs font-bold text-slate-600">
-                                    {idx + 1}
-                                </div>
-                                {idx < campaign.steps.length - 1 && <div className="w-0.5 h-full bg-slate-100 my-2"></div>}
-                            </div>
-                            <div className="flex-1 space-y-3">
-                                <div className="flex items-center justify-between">
-                                    <div className="flex items-center gap-2">
-                                        <h4 className="font-medium text-slate-900 text-sm">
-                                            {idx === 0 ? step.subject : 'Follow-up Email'}
-                                        </h4>
-                                        {step.variants && step.variants.length > 0 && (
-                                            <span className="flex items-center gap-1 text-xs font-medium text-purple-600 bg-purple-50 px-2 py-0.5 rounded">
-                                                <FlaskConical className="w-3 h-3" />
-                                                {step.variants.length} variants
-                                            </span>
-                                        )}
-                                    </div>
-                                    <div className="flex items-center gap-2 text-xs text-slate-500">
-                                        <Clock className="w-3 h-3" />
-                                        Wait {step.waitDays} days
-                                    </div>
-                                </div>
-
-                                {/* Regular step content (no variants) */}
-                                {(!step.variants || step.variants.length === 0) && (
-                                    <div
-                                        className="bg-slate-50 p-4 rounded-lg border border-slate-200 text-sm text-slate-600 prose prose-sm max-w-none"
-                                        dangerouslySetInnerHTML={{ __html: step.body.substring(0, 300) + (step.body.length > 300 ? '...' : '') }}
-                                    />
-                                )}
-
-                                {/* A/B Test Variants */}
-                                {step.variants && step.variants.length > 0 && (
-                                    <div className="space-y-3">
-                                        {step.variants.map((variant: any, varIdx: number) => {
-                                            const stats = variantStats[variant.id];
-                                            const openRate = stats && stats.sent > 0 ? ((stats.opened / stats.sent) * 100).toFixed(1) : '0.0';
-                                            const replyRate = stats && stats.sent > 0 ? ((stats.replied / stats.sent) * 100).toFixed(1) : '0.0';
-
-                                            return (
-                                                <div key={variant.id} className="border border-slate-200 rounded-lg overflow-hidden">
-                                                    <div className="flex items-center justify-between px-4 py-2 bg-slate-50 border-b border-slate-200">
-                                                        <div className="flex items-center gap-2">
-                                                            <span className={cn(
-                                                                "w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold",
-                                                                varIdx === 0 ? "bg-blue-100 text-blue-700" :
-                                                                    varIdx === 1 ? "bg-green-100 text-green-700" :
-                                                                        varIdx === 2 ? "bg-orange-100 text-orange-700" :
-                                                                            "bg-purple-100 text-purple-700"
-                                                            )}>
-                                                                {variant.name}
-                                                            </span>
-                                                            <span className="text-sm font-medium text-slate-700">
-                                                                Variant {variant.name}
-                                                            </span>
-                                                            <span className="text-xs text-slate-400">
-                                                                ({variant.weight}% traffic)
-                                                            </span>
-                                                        </div>
-                                                        {stats && stats.sent > 0 && (
-                                                            <div className="flex items-center gap-4 text-xs">
-                                                                <div className="flex items-center gap-1">
-                                                                    <span className="text-slate-500">Sent:</span>
-                                                                    <span className="font-semibold text-slate-700">{stats.sent}</span>
-                                                                </div>
-                                                                <div className="flex items-center gap-1">
-                                                                    <span className="text-slate-500">Opens:</span>
-                                                                    <span className="font-semibold text-green-600">{openRate}%</span>
-                                                                </div>
-                                                                <div className="flex items-center gap-1">
-                                                                    <span className="text-slate-500">Replies:</span>
-                                                                    <span className="font-semibold text-blue-600">{replyRate}%</span>
-                                                                </div>
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                    <div
-                                                        className="p-4 text-sm text-slate-600 prose prose-sm max-w-none"
-                                                        dangerouslySetInnerHTML={{ __html: variant.body.substring(0, 200) + (variant.body.length > 200 ? '...' : '') }}
-                                                    />
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-                    ))}
-                    {campaign.steps.length === 0 && (
-                        <div className="p-8 text-center text-slate-500 text-sm">No steps configured.</div>
-                    )}
-                </div>
-            </div>
-
-            {isLeadSelectionOpen && (
-                <LeadSelectionModal
-                    isOpen={isLeadSelectionOpen}
-                    onClose={() => setIsLeadSelectionOpen(false)}
-                    campaignId={campaign.id}
-                />
-            )}
+  return (
+    <div className="page space-y-6">
+      <Link href="/campaigns" className="muted inline-flex items-center gap-2 text-sm hover:text-white">
+        <ArrowLeft size={15} /> Campaigns
+      </Link>
+      <header className="page-head">
+        <div className="min-w-0">
+          <h1 className="break-words">{c.name}</h1>
+          <div className="muted mt-2 flex flex-wrap items-center gap-3 text-xs">
+            <CampaignStatus status={c.status} /> Created {c.created}
+          </div>
         </div>
-    );
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href={editUrl} className="btn">
+            <Pencil size={15} /> Edit sequence
+          </Link>
+          {c.status !== "COMPLETED" && (
+            <>
+              <button className="btn" onClick={() => setMoving(true)}>
+                <UserPlus size={16} /> Add leads
+              </button>
+              <CampaignAction campaign={c} disabled={!active && review.some((item) => !item.done)} />
+            </>
+          )}
+        </div>
+      </header>
+
+      {c.pauseReason && (
+        <p className="panel p-4 text-sm text-amber-200" role="status">
+          {c.pauseReason}
+        </p>
+      )}
+      {c.held.length > 0 && (
+        <details className="panel p-4 text-sm text-amber-200">
+          <summary className="cursor-pointer">
+            {format(c.held.length)} unconfirmed {c.held.length === 1 ? "send" : "sends"}
+          </summary>
+          <p className="my-2">
+            Automatic retries are on hold. Check your mail provider’s sent folder before contacting these
+            leads again.
+          </p>
+          <ul className="max-h-36 overflow-auto">
+            {c.held.map((email, index) => (
+              <li key={index}>{email}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {metrics.map(({ title, value, icon: Icon, info, color }) => (
+          <div className="panel min-w-0 p-4 sm:p-5" key={title}>
+            <h2 className="muted flex items-center gap-2 text-[13px] font-medium">
+              <Icon size={16} className={color} /> {title}
+            </h2>
+            <p className="my-2 break-words text-2xl font-semibold tracking-tight tabular-nums sm:text-[27px]">
+              {value}
+            </p>
+            <p className="muted text-xs">{info}</p>
+          </div>
+        ))}
+      </div>
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_310px]">
+        <section className="panel min-w-0">
+          <div className="flex items-center justify-between border-b border-white/[.08] p-5">
+            <h2 className="font-semibold">Email sequence</h2>
+            <span className="muted text-xs">
+              {c.steps.length} {c.steps.length === 1 ? "step" : "steps"}
+            </span>
+          </div>
+          <ol className="divide-y divide-white/[.07]">
+            {c.steps.map((step, index) => (
+              <li key={step.id} className="flex gap-3 px-4 py-5 sm:gap-4 sm:p-6">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-violet-400/[.13] text-sm font-semibold text-violet-200">
+                  {index + 1}
+                </span>
+                <div className="min-w-0 flex-1 space-y-3">
+                  <header className="flex min-h-8 flex-wrap items-center justify-between gap-2 text-sm">
+                    <h3 className="font-medium">{index ? "Follow-up " + index : "Initial email"}</h3>
+                    {index > 0 && (
+                      <span className="muted flex items-center gap-1.5 text-xs">
+                        <Clock3 size={13} /> After {step.waitDays} {step.waitDays === 1 ? "day" : "days"}
+                      </span>
+                    )}
+                  </header>
+                  {step.variants.length ? (
+                    step.variants.map((v) => (
+                      <div key={v.id} className="space-y-2">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="inline-flex items-center gap-1.5 text-violet-300">
+                            <FlaskConical size={14} /> Variant {v.name} · {v.weight}%
+                          </span>
+                          <span className="muted">{format(v.stats.sent)} sent</span>
+                          {v.stats.opened + v.stats.replied > 0 && (
+                            <span className="muted">
+                              {v.stats.openRate} opened · {v.stats.replyRate} replied
+                            </span>
+                          )}
+                        </div>
+                        <Email subject={v.subject} body={v.body} />
+                      </div>
+                    ))
+                  ) : (
+                    <Email subject={step.subject} body={step.body} />
+                  )}
+                </div>
+              </li>
+            ))}
+          </ol>
+          {!c.steps.length && <p className="muted p-6 text-sm">Edit the sequence to add the first email.</p>}
+        </section>
+
+        <aside className="grid min-w-0 gap-5 md:grid-cols-2 xl:grid-cols-1">
+          <section className="panel p-5">
+            <h2 className="font-semibold">
+              {active || c.status === "COMPLETED" ? "Campaign setup" : "Launch checklist"}
+            </h2>
+            <ul className="mt-4 space-y-3">
+              {review.slice(0, c.status === "COMPLETED" ? 3 : 4).map(({ done, label, href }) => (
+                <li key={label}>
+                  <Link
+                    href={href}
+                    className="group flex items-start gap-2 text-[13px] leading-5 text-zinc-300 hover:text-white"
+                  >
+                    {done ? (
+                      <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-emerald-300" />
+                    ) : (
+                      <CircleAlert size={16} className="mt-0.5 shrink-0 text-amber-300" />
+                    )}
+                    {label}
+                    <ArrowUpRight size={14} className="muted ml-auto mt-0.5 shrink-0" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            <Link href={leadsUrl} className="btn mt-5 w-full">
+              <Users size={15} /> View leads
+            </Link>
+          </section>
+          <section className="panel p-5">
+            <h2 className="flex items-center gap-2 font-semibold">
+              <CalendarDays size={17} className="text-violet-300" /> Sending window
+            </h2>
+            {validTime && c.schedule ? (
+              <div className="mt-4 space-y-1 text-sm">
+                <p>{scheduleLabel(c.schedule)}</p>
+                <p className="muted">
+                  {c.schedule.start} – {c.schedule.end}
+                </p>
+                <p className="muted break-words">{c.schedule.timezone}</p>
+              </div>
+            ) : (
+              <p className="muted mt-4 text-sm">Edit the sequence to confirm a valid schedule.</p>
+            )}
+          </section>
+        </aside>
+      </div>
+      {moving && <LeadSelectionModal campaignId={c.id} active={active} onClose={() => setMoving(false)} />}
+    </div>
+  );
 }
 
+function Email({ subject, body }: { subject: string | null; body: string }) {
+  return (
+    <details
+      open
+      className="group overflow-hidden rounded-xl border border-white/[.08] bg-black/[.13] text-sm"
+    >
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 break-words p-4 font-medium">
+        <span className="min-w-0">{subject || "No subject"}</span>
+        <ChevronDown size={15} className="muted shrink-0 transition-transform group-open:rotate-180" />
+      </summary>
+      <p className="whitespace-pre-wrap break-words px-4 pb-4 leading-relaxed text-zinc-300">
+        {messageText(body) || "No message yet."}
+      </p>
+    </details>
+  );
+}

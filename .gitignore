@@ -3,8 +3,8 @@
 Thumbs.db
 
 # Scraper (Python)
-scraper/__pycache__/
-scraper/*.py[cod]
+scraper/**/__pycache__/
+scraper/**/*.py[cod]
 scraper/*.so
 scraper/.venv
 scraper/env/

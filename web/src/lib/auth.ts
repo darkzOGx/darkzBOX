@@ -1,158 +1,130 @@
-import NextAuth, { NextAuthOptions } from "next-auth";
+import type { Account, NextAuthOptions, User } from "next-auth";
+import { Prisma } from "@prisma/client";
 import GoogleProvider from "next-auth/providers/google";
 import CredentialsProvider from "next-auth/providers/credentials";
 import { prisma } from "@/lib/prisma";
+import { demo } from "@/lib/demo";
+import type { verifyMailbox } from "./email-engine";
+
+const google =
+  !demo &&
+  process.env.GOOGLE_CLIENT_ID &&
+  process.env.GOOGLE_CLIENT_SECRET &&
+  !process.env.GOOGLE_CLIENT_ID.startsWith("INSERT_");
+const mailScope = "https://mail.google.com/";
+
+export async function connectGoogleMailbox(user: User, account: Account, verify: typeof verifyMailbox) {
+  const email = user.email?.trim().toLowerCase();
+  if (
+    !email ||
+    !account.access_token ||
+    !account.expires_at ||
+    account.expires_at <= Date.now() / 1000 ||
+    !account.scope?.split(/\s+/).includes(mailScope)
+  )
+    return "/settings?mailbox=consent";
+
+  const workspace = await prisma.workspace.findFirstOrThrow();
+  const existing = await prisma.emailAccount.findFirst({
+    where: { workspaceId: workspace.id, email: { equals: email, mode: "insensitive" } },
+  });
+  const refreshToken = account.refresh_token || existing?.refreshToken;
+  if (!refreshToken) return "/settings?mailbox=consent";
+
+  // Re-link in place. Replace both custom endpoints and old passwords together
+  // so no OAuth credentials can be used with the previous mail servers.
+  const mailbox = {
+    provider: "GMAIL",
+    disconnectedAt: null,
+    email,
+    smtpHost: "smtp.gmail.com",
+    smtpPort: 587,
+    smtpUser: email,
+    smtpPass: "",
+    imapHost: "imap.gmail.com",
+    imapPort: 993,
+    imapUser: email,
+    imapPass: null,
+    accessToken: account.access_token,
+    refreshToken,
+    expiresAt: account.expires_at,
+    tokenType: account.token_type,
+    idToken: null,
+  };
+  await verify(mailbox);
+  if (existing) {
+    await prisma.emailAccount.update({
+      where: { id: existing.id },
+      data: { ...mailbox, ...(!existing.refreshToken && { imapCursor: Prisma.DbNull }) },
+    });
+  } else {
+    await prisma.emailAccount.create({ data: { ...mailbox, workspaceId: workspace.id, name: user.name } });
+  }
+  return "/settings?mailbox=connected";
+}
 
 export const authOptions: NextAuthOptions = {
-    // @ts-ignore - trustHost is valid in NextAuth v4 but generic types might miss it
-    trustHost: true,
-    providers: [
-        CredentialsProvider({
-            name: "Credentials",
-            credentials: {
-                username: { label: "Username", type: "text" },
-                password: { label: "Password", type: "password" }
-            },
-            async authorize(credentials) {
-                if (credentials?.username === "admin" && credentials?.password === "b2ab1") {
-                    return {
-                        id: "admin",
-                        name: "Admin",
-                        email: "admin@darkzbox.com",
-                    };
-                }
-                return null;
-            }
-        }),
-        GoogleProvider({
+  providers: [
+    CredentialsProvider({
+      name: "Credentials",
+      credentials: {
+        username: { label: "Username", type: "text" },
+        password: { label: "Password", type: "password" },
+      },
+      async authorize(credentials) {
+        const { ADMIN_USERNAME, ADMIN_PASSWORD } = process.env;
+        if (
+          demo ||
+          !ADMIN_USERNAME ||
+          !ADMIN_PASSWORD ||
+          credentials?.username !== ADMIN_USERNAME ||
+          credentials.password !== ADMIN_PASSWORD
+        )
+          return null;
+        return { id: "admin", name: ADMIN_USERNAME, email: process.env.ADMIN_EMAIL || null };
+      },
+    }),
+    ...(google
+      ? [
+          GoogleProvider({
             clientId: process.env.GOOGLE_CLIENT_ID!,
             clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
             authorization: {
-                params: {
-                    scope: "https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://mail.google.com/",
-                    access_type: "offline",
-                    prompt: "consent",
-                },
+              params: {
+                scope: "openid email profile " + mailScope,
+                access_type: "offline",
+                prompt: "consent",
+              },
             },
-        }),
-    ],
-    callbacks: {
-        async jwt({ token, user }) {
-            if (user) {
-                token.id = user.id;
-            }
-            return token;
-        },
-        async session({ session, token }) {
-            if (session.user) {
-                session.user.id = token.id as string;
-            }
-            return session;
-        },
-        async signIn({ user, account, profile }) {
-            // Allow credentials provider to sign in without any DB checks
-            if (account?.provider === "credentials") {
-                return true;
-            }
-
-            if (account?.provider === "google") {
-                // Intercept the sign-in to create/update the EmailAccount
-                // We are using NextAuth purely as a "Connect Account" mechanism here
-
-                const workspace = await prisma.workspace.findFirst(); // Default workspace
-                if (!workspace) {
-                    console.error("No workspace found for Google OAuth");
-                    return "/settings?error=NoWorkspace";
-                }
-
-                // Upsert the EmailAccount based on the email
-                await prisma.emailAccount.upsert({
-                    where: {
-                        // We don't have a unique constraint on email alone globally in DB schema yet suitable for this, 
-                        // but assuming 1 email = 1 account for now.
-                        // Actually `id` is primary key, but we want to find by email AND workspace logic usually.
-                        // Since we don't have a unique key on email, we use findFirst -> update or create.
-                        id: "placeholder" // Prisma upsert requires a unique field. We'll simulate upsert below.
-                    },
-                    update: {},
-                    create: {
-                        workspaceId: workspace.id,
-                        email: user.email!,
-                        name: user.name,
-                        provider: "GMAIL",
-                        smtpHost: "smtp.gmail.com",
-                        smtpPort: 587,
-                        smtpUser: user.email!, // Username for SMTP is email
-                        smtpPass: "", // Password unused for OAuth
-                        imapHost: "imap.gmail.com",
-                        imapPort: 993,
-                        imapUser: user.email!,
-                        accessToken: account.access_token,
-                        refreshToken: account.refresh_token,
-                        expiresAt: account.expires_at,
-                        tokenType: account.token_type,
-                        idToken: account.id_token
-                    }
-                }).catch(async (e) => {
-                    // Fallback to manual find-and-update or create because of the `where` limitation above
-                    const existing = await prisma.emailAccount.findFirst({
-                        where: { email: user.email!, workspaceId: workspace.id }
-                    });
-
-                    if (existing) {
-                        await prisma.emailAccount.update({
-                            where: { id: existing.id },
-                            data: {
-                                accessToken: account.access_token,
-                                refreshToken: account.refresh_token, // Only updates if provided
-                                expiresAt: account.expires_at,
-                            }
-                        });
-                    } else {
-                        await prisma.emailAccount.create({
-                            data: {
-                                workspaceId: workspace.id,
-                                email: user.email!,
-                                name: user.name,
-                                provider: "GMAIL",
-                                smtpHost: "smtp.gmail.com",
-                                smtpPort: 587,
-                                smtpUser: user.email!,
-                                smtpPass: "",
-                                imapHost: "imap.gmail.com",
-                                imapPort: 993,
-                                imapUser: user.email!,
-                                accessToken: account.access_token,
-                                refreshToken: account.refresh_token,
-                                expiresAt: account.expires_at,
-                                tokenType: account.token_type,
-                                idToken: account.id_token
-                            }
-                        });
-                    }
-                });
-
-                return true; // Return true to allow the "sign in" to complete (even though we ignore the session mostly)
-            }
-            return true;
-        },
-        async redirect({ url, baseUrl }) {
-            // If signing in with credentials, go to dashboard
-            if (url === baseUrl || url === baseUrl + "/login") {
-                return baseUrl + "/";
-            }
-            // For Google OAuth, redirect to settings
-            if (url.includes("/api/auth/callback/google")) {
-                return baseUrl + "/settings";
-            }
-            return url.startsWith(baseUrl) ? url : baseUrl + "/";
-        }
+          }),
+        ]
+      : []),
+  ],
+  callbacks: {
+    async jwt({ token, user }) {
+      if (user) token.id = user.id;
+      return token;
     },
-    pages: {
-        signIn: '/login',
-        error: '/login',
+    async session({ session, token }) {
+      if (session.user) session.user.id = token.id as string;
+      return session;
     },
-    session: {
-        strategy: "jwt",
+    async signIn({ user, account, profile }) {
+      if (account?.provider === "credentials") return true;
+      if (!google || account?.provider !== "google") return false;
+      if (!profile || !("email_verified" in profile) || profile.email_verified !== true)
+        return "/settings?mailbox=consent";
+
+      // The route requires an existing admin session. Always return a redirect
+      // to stop NextAuth before it can issue a new session for the mailbox.
+      try {
+        const { verifyMailbox } = await import("./email-engine");
+        return await connectGoogleMailbox(user, account, verifyMailbox);
+      } catch {
+        return "/settings?mailbox=failed";
+      }
     },
+  },
+  pages: { signIn: "/login", error: "/login" },
+  session: { strategy: "jwt" },
 };

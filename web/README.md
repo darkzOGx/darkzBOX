@@ -1,268 +1,97 @@
-# darkzBOX
+# darkzBOX web app
 
-An open-source email automation platform built with Next.js. Create multi-step email campaigns, manage leads, view all replies in a unified inbox, and leverage AI-powered auto-responses. Think instantly.ai .. but free with an AI-powered auto-responder that matches your brand's voice.
+[Product tour](../README.md) · [Isolated demo](../README.md#try-the-demo) · [Automatic replies](REPLY_GUY_IMPLEMENTATION.md) · [Python discovery](../scraper/README.md)
 
-![Next.js](https://img.shields.io/badge/Next.js-16-black)
-![TypeScript](https://img.shields.io/badge/TypeScript-5.9-blue)
-![Prisma](https://img.shields.io/badge/Prisma-5.22-teal)
-![Tailwind CSS](https://img.shields.io/badge/Tailwind-3.4-38bdf8)
+The persistent app runs a single workspace with one administrator. Run these commands from `web/`. Use Node.js 22 or 24, npm, PostgreSQL and Redis. The included development Compose file runs the databases on loopback. For a walkthrough with fictional data, use `npm run demo`.
 
-## ✨ Features
+## Start a fresh workspace
 
-- **📧 Email Campaigns** - Multi-step email sequences with Spintax support for personalization
-- **🔀 A/B Testing** - Test multiple email variants with configurable weights per step
-- **📡 Sender** - One-time bulk email campaigns without follow-up sequences
-- **👥 Lead Management** - Import leads, track status (pending, contacted, replied, bounced)
-- **📬 Unibox** - Unified inbox showing all replies across campaigns
-- **🤖 Reply Guy** - AI-powered auto-responses using Anthropic Claude
-- **📊 Analytics Dashboard** - Track open rates, reply rates, and campaign performance
-- **📨 Email Accounts** - Connect multiple SMTP/IMAP accounts with Google OAuth support
-- **📝 Rich Text Editor** - Full WYSIWYG editor with HTML source toggle for all email composition
-- **🚫 Blocklist** - Manage blocked domains and email addresses
-- **📝 Templates** - Save and reuse email templates
-- **⏰ Scheduling** - Set campaign sending windows by day/time
+1. Run `npm ci`. Copy [.env.example](.env.example) to `.env` if you do not already have one.
+2. Set `ADMIN_USERNAME` and a unique `ADMIN_PASSWORD`. Generate two independent values with the following command, once for `NEXTAUTH_SECRET` and again for `DATA_ENCRYPTION_KEY`.
 
-## 🛠️ Tech Stack
-
-| Technology | Purpose |
-|------------|---------|
-| [Next.js 16](https://nextjs.org/) | React framework with App Router |
-| [TypeScript](https://www.typescriptlang.org/) | Type safety |
-| [Prisma](https://www.prisma.io/) | Database ORM |
-| [PostgreSQL](https://www.postgresql.org/) | Primary database |
-| [BullMQ](https://docs.bullmq.io/) | Job queue for email scheduling |
-| [Redis](https://redis.io/) | Queue backend |
-| [Tailwind CSS](https://tailwindcss.com/) | Styling |
-| [Tiptap](https://tiptap.dev/) | Rich text editor |
-| [NextAuth.js](https://next-auth.js.org/) | Authentication |
-| [Nodemailer](https://nodemailer.com/) | Email sending |
-| [Anthropic Claude](https://www.anthropic.com/) | AI auto-responses (Reply Guy) |
-
-## 📋 Prerequisites
-
-- **Node.js** 18+ 
-- **PostgreSQL** 14+
-- **Redis** 6+
-- **Google Cloud Console** account (for OAuth)
-
-## 🚀 Installation
-
-### 1. Clone the repository
-
-```bash
-git clone https://github.com/yourusername/darkzBOX.git
-cd darkzBOX
-```
-
-### 2. Install dependencies
-
-```bash
-npm install
-```
-
-### 3. Set up environment variables
-
-```bash
-cp .env.example .env
-```
-
-Edit `.env` with your credentials (see [Environment Variables](#-environment-variables) section).
-
-### 4. Start the database services
-
-```bash
-docker-compose up -d
-```
-
-This starts PostgreSQL and Redis containers.
-
-### 5. Set up the database
-
-```bash
-npx prisma generate
-npx prisma db push
-npx prisma db seed
-```
-
-### 6. Start the development server
-
-```bash
-npm run dev
-```
-
-Open [http://localhost:3000](http://localhost:3000) in your browser.
-
-## 🔐 Environment Variables
-
-| Variable | Description | Example |
-|----------|-------------|---------|
-| `DATABASE_URL` | PostgreSQL connection string | `postgresql://postgres:password@localhost:5433/darkzbox?schema=public` |
-| `REDIS_HOST` | Redis host | `localhost` |
-| `REDIS_PORT` | Redis port | `6379` |
-| `NODE_ENV` | Environment mode | `development` |
-| `GOOGLE_CLIENT_ID` | Google OAuth Client ID | From Google Cloud Console |
-| `GOOGLE_CLIENT_SECRET` | Google OAuth Client Secret | From Google Cloud Console |
-| `NEXTAUTH_SECRET` | NextAuth encryption key | Run: `openssl rand -base64 32` |
-| `NEXTAUTH_URL` | Application URL | `http://localhost:3000` |
-
-## 🔧 Google OAuth Setup
-
-To enable email sending via Gmail OAuth:
-
-### 1. Create a Google Cloud Project
-
-1. Go to [Google Cloud Console](https://console.cloud.google.com/)
-2. Create a new project or select an existing one
-3. Enable the **Gmail API** in APIs & Services > Library
-
-### 2. Configure OAuth Consent Screen
-
-1. Go to **APIs & Services > OAuth consent screen**
-2. Choose "External" user type
-3. Fill in the app information:
-   - App name: `darkzBOX`
-   - User support email: Your email
-   - Developer contact: Your email
-4. Add scopes:
-   - `https://mail.google.com/`
-   - `https://www.googleapis.com/auth/gmail.send`
-5. Add test users if in testing mode
-
-### 3. Create OAuth Credentials
-
-1. Go to **APIs & Services > Credentials**
-2. Click **Create Credentials > OAuth client ID**
-3. Choose **Web application**
-4. Add authorized redirect URIs:
-   - `http://localhost:3000/api/auth/callback/google`
-5. Copy the **Client ID** and **Client Secret** to your `.env`
-
-## 📁 Project Structure
-
-```
-darkzBOX/
-├── prisma/
-│   ├── schema.prisma      # Database schema
-│   └── seed.ts            # Seed data
-├── src/
-│   ├── actions/           # Server actions (modular)
-│   │   ├── blocklist.ts   # Blocklist actions
-│   │   ├── leads.ts       # Lead management actions
-│   │   └── sender.ts      # Sender actions
-│   ├── actions.ts         # Main server actions
-│   ├── app/               # Next.js App Router pages
-│   │   ├── analytics/     # Analytics dashboard
-│   │   ├── api/           # API routes
-│   │   ├── blocklist/     # Blocklist management
-│   │   ├── campaigns/     # Campaign management
-│   │   ├── leads/         # Lead management
-│   │   ├── reply-guy/     # AI auto-response config
-│   │   ├── sender/        # One-time email sender
-│   │   ├── settings/      # Settings pages
-│   │   └── unibox/        # Unified inbox
-│   ├── components/        # React components
-│   │   ├── RichTextEditor.tsx  # WYSIWYG editor with HTML toggle
-│   │   ├── Sidebar.tsx    # Navigation sidebar
-│   │   └── ...
-│   ├── lib/               # Utilities
-│   │   ├── auth.ts        # NextAuth config
-│   │   ├── email-engine.ts # Email sending
-│   │   ├── prisma.ts      # Database client
-│   │   └── spintax.ts     # Spintax parser
-│   └── worker/            # Background jobs
-│       ├── campaign-queue.ts
-│       ├── imap-listener.ts
-│       └── reply-guy-queue.ts
-├── docker-compose.yml     # Docker services
-└── package.json
-```
-
-## 📖 Usage
-
-### Creating a Campaign
-
-1. Navigate to **Campaigns** > **New Campaign**
-2. Set campaign name and schedule
-3. Add leads (email, first name, last name, company)
-4. Create email steps with Spintax support:
+   ```sh
+   node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
    ```
-   Hi {{firstName}},
 
-   {I noticed|I saw|I found} your company {{companyName}}...
+3. Start the development databases and apply the migrations. Skip the first command if you configured existing services.
+
+   ```sh
+   docker compose up -d --wait
+   npm run db:setup
+   npm run dev
    ```
-5. Launch the campaign
 
-### A/B Testing
+4. Sign in at [localhost:3000](http://localhost:3000). Open **Settings → Add mailbox** to verify SMTP and IMAP. Keep workers off until you have reviewed the recipients, consent, suppression list and schedule.
 
-Test different email variations to optimize your campaigns:
+The setup command creates one empty workspace if needed. It verifies encrypted fields and upgrades older credentials in one transaction. **Back up the encryption key separately from the database.** Losing that key makes the stored passwords and tokens unreadable. The session secret signs tracking links. Changing it also invalidates existing sessions and signed links.
 
-1. When creating or editing a campaign step, toggle **Enable A/B Test**
-2. Add multiple variants (A, B, C, etc.) with different subject lines and body content
-3. Set weight percentages for each variant (must total 100%)
-4. The system randomly selects a variant for each lead based on the weights
-5. Track performance of each variant in the campaign analytics
+## Upgrade an existing installation
 
-### Managing Leads
+Stop the old web app, workers and Python Sender. Back up PostgreSQL and Redis and test the restore offline. Retain the existing database, volume names and session secret. Set the admin credentials and encryption key, and start with `WORKERS_ENABLED=false`.
 
-- View all leads in the **Leads** section
-- Filter by status: Pending, Contacted, Replied, Bounced
-- Add individual leads or import in bulk
+- **Prisma migration history present.** Check `npx prisma migrate status`. If the three January migrations are recorded and only the new delivery migration is pending, run `npm run db:setup`.
+- **Older installation created with `prisma db push`.** Check `npx prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --script` on a restored copy. Compare the column and index changes with the [delivery migration](prisma/migrations/20261213000100_delivery/migration.sql). If the database already matches all three January migrations and has no migration history, record that [baseline](https://www.prisma.io/docs/orm/prisma-migrate/workflows/baselining) once.
 
-### AI Auto-Responses (Reply Guy)
+  ```sh
+  npx prisma migrate resolve --applied 20260113022917_add_ab_testing_variants
+  npx prisma migrate resolve --applied 20260113023754_add_blocklist
+  npx prisma migrate resolve --applied 20260113024754_add_sender_feature
+  npm run db:setup
+  ```
 
-1. Go to **Reply Guy** settings
-2. Add your Anthropic API key
-3. Configure business context and custom prompts
-4. Enable auto-responses for incoming emails
+- **Other differences, duplicate mailbox addresses or multiple workspaces.** Reconcile those records on the restored copy first. Avoid resets and forced schema pushes. For a failed delivery migration, confirm the transaction rolled back before marking that migration rolled back with Prisma and retrying.
 
-### One-Time Sender
+The upgrade normalizes mailbox addresses, pauses active sequences and disables Reply Guy. It stops unfinished legacy Sender runs that lack a reliable recipient snapshot. Check provider history before creating replacements. Review old schedules, held messages and queued work before explicitly restarting. To roll back, restore the pre-upgrade backup and matching app version together with workers off. Check what was accepted by the mail provider since the backup before resuming.
 
-The **Sender** feature is for sending immediate, one-time email campaigns without follow-up sequences:
+## Deployment
 
-1. Navigate to **Sender** in the sidebar
-2. Create email templates with personalization variables (`{{firstName}}`, `{{lastName}}`, `{{company}}`)
-3. Create lead groups and upload CSV files with your contacts
-4. Create a campaign by selecting a template and lead group
-5. Start the campaign to send emails immediately
+For a Node server, set the production environment, run `npm run db:setup`, then `npm run build` and `npm start`. Use one worker-enabled process. Run behind a trusted HTTPS reverse proxy with restricted administrative access. Keep only the exact authentication callbacks and signed tracking paths public where required.
 
-> **Note:** For multi-step email sequences with automated follow-ups, use the **Campaigns** feature instead.
+For [production Compose](docker-compose.prod.yml), configure `DOMAIN_NAME` as a hostname, route DNS and ports 80/443 to the host, and supply a URL-safe `POSTGRES_PASSWORD`. Existing volumes require the existing password. Use the same Compose project name to reuse the right volumes. Review the checkout and back up data before running the following commands on the deployment host.
 
-### Managing the Blocklist
+```sh
+docker compose -f docker-compose.prod.yml config --quiet
+sh deploy.sh
+```
 
-Block unwanted domains or email addresses from receiving your campaigns:
+The script builds the selected checkout, stops the project’s app and waits for service health. The setup container runs migrations and verifies the workspace before the app starts. Caddy handles public HTTPS. The web image runs as a non-root user and includes the standalone server, Prisma runtime, static files and search presets. The script leaves Git, other projects and named volumes alone.
 
-1. Go to **Blocklist** in the sidebar
-2. Add domains (e.g., `competitor.com`) or specific emails
-3. Blocked addresses are automatically excluded from all campaigns
+Verify `GET /api/health` returns `200 ok`, then sign in. A `503` means configuration, workspace, database schema or required Redis access failed a readiness check. The endpoint does not test third-party credentials. Review `docker compose -f docker-compose.prod.yml logs setup app` if startup fails. Monitor queue backlog, paused campaigns and mailbox sync failures. Never post raw logs or environment files publicly.
 
-### Rich Text Editor
+### Configuration
 
-All email composition areas include a full-featured rich text editor:
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL` | PostgreSQL connection URL. Compose supplies its own internal URL. |
+| `REDIS_HOST`, `REDIS_PORT`, `REDIS_DB` | Private Redis service for BullMQ. Defaults to `127.0.0.1:6379`, database 0. Keep persistence on and use a no-eviction policy. |
+| `NEXTAUTH_URL` | Exact browser origin. Production Compose derives it from `DOMAIN_NAME`. Use HTTPS outside loopback. |
+| `NEXTAUTH_SECRET`, `DATA_ENCRYPTION_KEY` | Independent session/signature secret and 32-byte base64 data key. |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_EMAIL` | Required sign-in pair and optional profile email. |
+| `WORKERS_ENABLED` | Only `true` enables campaign mail, one-time Sender, automatic mailbox polling and queued AI replies. Manual replies, sync, mailbox verification and search can still use providers when workers are off. |
+| `TRACKING_ENABLED` | Only `true` adds signed click and open URLs to new campaign mail and inbox replies. Obtain appropriate permission before enabling. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional [Google web OAuth](https://developers.google.com/identity/protocols/oauth2/web-server). Register `<NEXTAUTH_URL>/api/auth/callback/google` and configure consent for [Gmail mail access](https://developers.google.com/workspace/gmail/imap/xoauth2-protocol). Connect as the signed-in administrator. |
+| `ANTHROPIC_MODEL` | Optional account-specific model override. Set the API key separately in Reply Guy. |
+| `FIRECRAWL_API_KEY`, `PUPPETEER_EXECUTABLE_PATH` | Optional [Firecrawl search](https://docs.firecrawl.dev/api-reference/endpoint/search) key or path to sandboxed Chrome for browser discovery. Local search needs a working browser sandbox. A challenge or provider refusal stops the search. |
 
-- **Formatting:** Bold, italic, underline, strikethrough
-- **Lists:** Bullet and numbered lists with indentation
-- **Alignment:** Left, center, right text alignment
-- **Links:** Insert and edit hyperlinks
-- **Variables:** Quick-insert personalization variables
-- **HTML Mode:** Toggle to view/edit raw HTML source (click the `</>` icon)
+## Operational limits
 
-## 🤝 Contributing
+- **Campaigns.** Saving a draft never launches it. Launch records due work in PostgreSQL. A five-second poll puts up to 200 due leads per pass into BullMQ. Pausing stops new claims. An in-flight delivery can finish. Scheduled follow-ups stay with the same mailbox, have a minimum one-minute gap and respect the campaign time zone. Once launched, step order and delays are fixed to preserve progress.
+- **Sending.** Campaigns, inbox replies and automation reserve a shared UTC daily allowance per mailbox before SMTP. Attempts count even when acceptance is uncertain. The app holds uncertain sends for provider review instead of risking automatic duplicates. Review the affected campaign before resuming. Disconnecting a mailbox clears credentials and keeps its history. Add the same address to reconnect.
+- **Inbox.** IMAP reads Inbox and the detected Sent folder without changing read flags. New folders start with seven days, then use UID checkpoints. The app matches contacts previously mailed through the same campaign mailbox. Ambiguous replies may require manual review in the provider inbox. Check for offline messages older than seven days after reconnecting.
+- **Suppression.** Explicit opt-outs in the subject or first nonblank line of a human reply and explicit SMTP bad-mailbox rejections ([5.1.1](https://www.rfc-editor.org/rfc/rfc3463)) stop future sends across the workspace. Review other opt-outs, delivery notices and delayed bounces manually. Block addresses in **Blocklist**. Sender-only contacts need an independently monitored reply mailbox.
+- **Tracking.** Off by default. Each signed pixel and distinct signed link counts once per message. Mail clients can block images or prefetch links. A recorded event does not prove a human read the email. Unsigned legacy redirects are rejected. Disabling tracking stops collection while previously signed destinations still redirect with the original signing secret.
+- **Sender.** Uses a separate SMTP account and daily allowance. Starting a run snapshots copy and addresses. Each attempt rechecks group membership and suppressions. An interrupted attempt is held for review. Sender logs are separate from campaign analytics. The legacy Python poller is retired.
+- **Personal data.** The app encrypts saved mailbox passwords, OAuth tokens, Sender passwords and Anthropic keys. Contact data, message text and provider metadata remain readable to database operators. Protect backups, Redis and administrative access. Reply Guy can share messages with Anthropic and send automatic replies. Read the [automation guide](REPLY_GUY_IMPLEMENTATION.md) before enabling it.
 
-Contributions are welcome! Please:
+## Verify a release
 
-1. Fork the repository
-2. Create a feature branch: `git checkout -b feature/amazing-feature`
-3. Commit changes: `git commit -m 'Add amazing feature'`
-4. Push to branch: `git push origin feature/amazing-feature`
-5. Open a Pull Request
+Run `npm run build`, `npm run typecheck` and `npm test`. The default suite uses disposable PostgreSQL-compatible databases and loopback protocol fixtures. To include the real queue and browser checks, provide **dedicated disposable** services on `127.0.0.1` and installed Chrome. Use these environment variables in the same terminal.
 
-## 📄 License
+```dotenv
+TEST_POSTGRES_URL=postgresql://postgres:integration@127.0.0.1:5432/postgres
+TEST_REDIS_PORT=6379
+```
 
-MIT License - see [LICENSE](LICENSE) for details.
+Run `npm test` again, then `npm run test:e2e`. The [browser test](scripts/e2e.ts) creates and drops its own PostgreSQL schema, uses Redis database 15 and starts a production server on a random local port. The optional reply worker test uses Redis database 14. No provider account is needed. The [CI workflow](../.github/workflows/integrations.yml) also exercises the Python worker transport and production containers.
 
-## 🙏 Acknowledgments
-
-- [Next.js](https://nextjs.org/) - The React Framework
-- [Prisma](https://www.prisma.io/) - Next-generation ORM
-- [BullMQ](https://docs.bullmq.io/) - Premium Job Queue
-- [Anthropic](https://www.anthropic.com/) - AI/ML APIs
+Before enabling real delivery, verify DNS and HTTPS, sign in, connect a dedicated mailbox, and test a single authorized recipient. Confirm receipt, reply threading, opt-out handling and any optional provider accounts. Check the provider’s sent folder as well as the application logs. Keep automatic replies disabled until you have reviewed the prompt and tested the connected account.

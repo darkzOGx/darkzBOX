@@ -1,60 +1,52 @@
-import { Worker, Job, Queue } from 'bullmq';
-import { prisma } from '../lib/prisma';
-import { sendReply } from '@/actions';
+import { DelayedError, Queue, Worker } from "bullmq";
+import { redisConnection } from "../lib/queues";
+import { replyWorkersEnabled, runReplyJob, type ReplyJob } from "../lib/reply-guy";
 
-const QUEUE_NAME = 'reply-guy-queue';
-const connection = {
-    host: process.env.REDIS_HOST || 'localhost',
-    port: parseInt(process.env.REDIS_PORT || '6379')
-};
+const name = "reply-guy-queue";
+let queue: Queue<ReplyJob> | undefined;
+let worker: Worker<ReplyJob> | undefined;
 
-// Export queue for scheduling from reply-guy.ts
-export const replyGuyQueue = new Queue(QUEUE_NAME, { connection });
+export async function enqueueReply(data: ReplyJob) {
+  if (!replyWorkersEnabled()) return;
+  if (!queue) {
+    queue = new Queue<ReplyJob>(name, { connection: { ...redisConnection(), maxRetriesPerRequest: 1 } });
+    queue.on("error", () => console.error("[Reply Guy] Could not connect to the queue."));
+  }
+  await queue.add("reply", data, {
+    jobId: "reply-" + data.incomingLogId,
+    attempts: 1,
+    removeOnComplete: { age: 86400 },
+    removeOnFail: { age: 604800 },
+  });
+}
 
-// Worker to process scheduled AI replies
-export const replyGuyWorker = new Worker(QUEUE_NAME, async (job: Job) => {
-    const { leadId, aiResponse, workspaceId, threadingInfo } = job.data;
+export function startReplyWorker() {
+  if (!replyWorkersEnabled() || worker) return worker;
+  worker = new Worker<ReplyJob>(
+    name,
+    async (job, token) => {
+      let result;
+      try {
+        result = await runReplyJob(job.data);
+      } catch {
+        // Provider exceptions may contain message content or account details.
+        throw new Error("Automatic reply failed. Review the thread before sending manually.");
+      }
+      if (result === "delay") {
+        await job.moveToDelayed(Date.now() + 60_000, token);
+        throw new DelayedError();
+      }
+    },
+    { connection: redisConnection(), maxStalledCount: 0 },
+  );
+  worker.on("error", () => console.error("[Reply Guy] Worker connection failed."));
+  worker.on("failed", (job) => console.error("[Reply Guy] Job failed.", job?.id));
+  return worker;
+}
 
-    console.log(`[ReplyGuyWorker] Processing delayed reply for Lead: ${leadId}`);
-
-    try {
-        // Double-check cooldown hasn't been triggered by another path
-        const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
-        const recentAiReply = await prisma.emailLog.findFirst({
-            where: {
-                leadId,
-                type: 'AI_REPLY',
-                sentAt: { gte: fiveMinutesAgo }
-            }
-        });
-
-        if (recentAiReply) {
-            console.log(`[ReplyGuyWorker] Already sent AI reply to Lead ${leadId} recently. Skipping.`);
-            return;
-        }
-
-        // Send the reply with threading info
-        await sendReply(leadId, aiResponse, threadingInfo);
-
-        // Update the log type to AI_REPLY
-        const lastLog = await prisma.emailLog.findFirst({
-            where: { leadId, type: 'SENT' },
-            orderBy: { sentAt: 'desc' }
-        });
-
-        if (lastLog) {
-            await prisma.emailLog.update({
-                where: { id: lastLog.id },
-                data: { type: 'AI_REPLY' }
-            });
-        }
-
-        console.log(`[ReplyGuyWorker] Successfully sent delayed AI reply to Lead: ${leadId}`);
-
-    } catch (error) {
-        console.error(`[ReplyGuyWorker] Error sending reply to Lead ${leadId}:`, error);
-        throw error; // Let BullMQ handle retries
-    }
-}, { connection });
-
-console.log('[ReplyGuyWorker] Worker initialized');
+export async function closeReplyWorker() {
+  await worker?.close();
+  await queue?.close();
+  worker = undefined;
+  queue = undefined;
+}
